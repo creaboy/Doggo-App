@@ -208,19 +208,19 @@ def gen_token() -> str:
 
 async def current_user(authorization: Optional[str] = Header(None)):
     if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Missing token")
+        raise HTTPException(status_code=401, detail="Connecte-toi pour continuer.")
     token = authorization.split(" ", 1)[1].strip()
     session = await db.user_sessions.find_one({"session_token": token}, {"_id": 0})
     if not session:
-        raise HTTPException(status_code=401, detail="Invalid session")
+        raise HTTPException(status_code=401, detail="Session invalide. Reconnecte-toi.")
     exp = session.get("expires_at")
     if exp and exp.tzinfo is None:
         exp = exp.replace(tzinfo=timezone.utc)
     if exp and exp < datetime.now(timezone.utc):
-        raise HTTPException(status_code=401, detail="Session expired")
+        raise HTTPException(status_code=401, detail="Ta session a expiré. Reconnecte-toi.")
     user = await db.users.find_one({"user_id": session["user_id"]}, {"_id": 0, "password_hash": 0})
     if not user or (user.get("doggo_test_account") and not local_demo_enabled()):
-        raise HTTPException(status_code=401, detail="User not found")
+        raise HTTPException(status_code=401, detail="Compte introuvable.")
     return user
 
 
@@ -248,7 +248,7 @@ async def admin_user(user=Depends(current_user)):
 async def register(inp: RegisterInput):
     existing = await db.users.find_one({"email": inp.email.lower()})
     if existing:
-        raise HTTPException(status_code=400, detail="Email already registered")
+        raise HTTPException(status_code=400, detail="Cette adresse e-mail est déjà utilisée.")
     user_id = f"user_{uuid.uuid4().hex[:12]}"
     user = {
         "user_id": user_id,
@@ -274,7 +274,7 @@ async def login(inp: LoginInput):
     user = await db.users.find_one({"email": inp.email.lower()})
     if (not user or (user.get("doggo_test_account") and not local_demo_enabled())
             or not user.get("password_hash") or not verify_password(inp.password, user["password_hash"])):
-        raise HTTPException(status_code=401, detail="Invalid credentials")
+        raise HTTPException(status_code=401, detail="Adresse e-mail ou mot de passe incorrect.")
     token = gen_token()
     await db.user_sessions.insert_one({
         "session_token": token,
@@ -331,6 +331,7 @@ def clean(d: dict) -> dict:
 @api_router.get("/walks")
 async def list_walks(
     min_rating: float = 0,
+    min_review_count: int = 0,
     max_duration: Optional[int] = None,
     min_distance: Optional[float] = None,
     max_distance: Optional[float] = None,
@@ -339,6 +340,8 @@ async def list_walks(
     dog_freedom: Optional[str] = None,
 ):
     q: dict = {"rating_avg": {"$gte": min_rating}, "moderation_status": {"$ne": "hidden"}}
+    if min_review_count > 0:
+        q["rating_count"] = {"$gte": min_review_count}
     if max_duration:
         q["duration_min"] = {"$lte": max_duration}
     if environment and environment != "all":
@@ -372,7 +375,7 @@ async def get_walk(walk_id: str, user=Depends(optional_user)):
     walk = await db.walks.find_one({"id": walk_id}, {"_id": 0})
     if not walk or (walk.get("moderation_status") == "hidden"
                     and not (user and (walk.get("created_by") == user["user_id"] or is_admin(user)))):
-        raise HTTPException(status_code=404, detail="Walk not found")
+        raise HTTPException(status_code=404, detail="Balade introuvable.")
     creator = walk.get("created_by")
     if not user or (creator != user["user_id"] and not is_admin(user)):
         walk.pop("moderation_note", None)
@@ -608,14 +611,37 @@ async def repair_review_counts():
     await db.config.update_one({"key": key}, {"$set": {"value": True}}, upsert=True)
 
 
+async def seed_verified_walk():
+    if not local_demo_enabled():
+        return
+    query = {"created_by": "user_demo0001", "title": "Parc Montsouris urbain"}
+    walk = await db.walks.find_one(query, {"id": 1})
+    if not walk:
+        return
+    walk_id = walk["id"]
+    for index, stars in enumerate((5, 4, 5, 4, 5, 5), start=1):
+        reviewer = f"user_demo_verification_{index}"
+        rating = Rating(walk_id=walk_id, user_id=reviewer, username=f"Avis de test {index}", stars=stars)
+        await db.ratings.update_one({"_id": f"demo-verification:{walk_id}:{index}"},
+                                   {"$setOnInsert": rating.model_dump()}, upsert=True)
+    summary = await db.ratings.aggregate([
+        {"$match": {"walk_id": walk_id}},
+        *review_summary_stages(),
+    ]).to_list(1)
+    if summary:
+        await db.walks.update_one({"id": walk_id}, {"$set": {
+            "rating_count": summary[0]["count"], "rating_avg": round(summary[0]["avg"], 2), "verification_demo": True,
+        }})
+
+
 @api_router.post("/walks/{walk_id}/rate")
 async def rate(walk_id: str, body: dict, user=Depends(current_user)):
     stars = int(body.get("stars", 0))
     if stars < 1 or stars > 5:
-        raise HTTPException(status_code=400, detail="Invalid stars")
+        raise HTTPException(status_code=400, detail="La note doit être comprise entre 1 et 5 étoiles.")
     walk = await db.walks.find_one({"id": walk_id, "moderation_status": {"$ne": "hidden"}})
     if not walk:
-        raise HTTPException(status_code=404, detail="Walk not found")
+        raise HTTPException(status_code=404, detail="Balade introuvable.")
     await db.ratings.update_one(
         {"walk_id": walk_id, "user_id": user["user_id"]},
         {"$set": {
@@ -647,7 +673,7 @@ async def add_comment(walk_id: str, body: dict, user=Depends(current_user)):
     await require_visible_walk(walk_id)
     text = (body.get("text") or "").strip()
     if not text:
-        raise HTTPException(status_code=400, detail="Empty comment")
+        raise HTTPException(status_code=400, detail="Écris un commentaire avant de le publier.")
     c = Comment(walk_id=walk_id, user_id=user["user_id"], username=user["username"], text=text)
     await db.comments.insert_one(c.model_dump())
     return clean(c.model_dump())
@@ -672,7 +698,7 @@ async def add_hazard(walk_id: str, body: HazardInput, user=Depends(current_user)
 async def confirm_hazard(hazard_id: str, user=Depends(current_user)):
     hz = await db.hazards.find_one({"id": hazard_id})
     if not hz:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail="Signalement introuvable.")
     await require_visible_walk(hz["walk_id"])
     await db.hazards.update_one({"id": hazard_id}, {
         "$inc": {"confirmations": 1},
@@ -1222,6 +1248,7 @@ async def on_startup():
     await seed_friend_accounts()
     await seed_data()
     await repair_review_counts()
+    await seed_verified_walk()
 
 
 api_router.include_router(social_router(lambda: db, current_user))

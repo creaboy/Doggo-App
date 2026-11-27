@@ -18,6 +18,7 @@ import { OffPathDialog } from './OffPathDialog';
 import { dangerOptions, interestOptions } from './routeMetadata';
 import type { RouteNote, RouteVariant } from './routeMetadata';
 import { estimateWalkMinutes } from '../walkDetails';
+import { difficultyLabels, environmentLabels, formatNumber, freedomLabels } from '../labels';
 
 const MAP_DEFAULT_REGION = { latitude: 48.85, longitude: 2.35, latitudeDelta: .025, longitudeDelta: .025 };
 const steps = ['Tracer', 'Affiner', 'Finaliser'];
@@ -185,12 +186,12 @@ export function WalkCreationScreen({ edit }: { edit?: WalkEditDraft }) {
           <Text style={styles.label}>Votre balade</Text>
           <TextInput testID="walk-title" accessibilityLabel="Titre de la balade" style={styles.input} placeholder="Un titre qui donne envie" placeholderTextColor={colors.muted} value={title} onChangeText={setTitle} />
           <TextInput testID="walk-desc" accessibilityLabel="Description de la balade" style={[styles.input, { minHeight: 100 }]} placeholder="Ambiance, accès, conseils pour venir avec son chien…" placeholderTextColor={colors.muted} value={description} onChangeText={setDescription} multiline />
-          <Choices prefix="env" label="Environnement" options={{ forest: 'Forêt', fields: 'Campagne', city: 'Ville', beach: 'Plage', mountain: 'Montagne', mixed: 'Mixte' }} value={environment} onChange={setEnvironment} />
-          <Choices prefix="diff" label="Difficulté" options={{ easy: 'Facile', moderate: 'Modérée', sporty: 'Sportive' }} value={difficulty} onChange={setDifficulty} />
-          <Choices prefix="dogfree" label="Liberté globale" options={{ free: 'Sans laisse', partial: 'Selon les portions', leash: 'En laisse' }} value={dogFreedom} onChange={setDogFreedom} />
+          <Choices prefix="env" label="Environnement" options={environmentLabels} value={environment} onChange={setEnvironment} />
+          <Choices prefix="diff" label="Difficulté" options={difficultyLabels} value={difficulty} onChange={setDifficulty} />
+          <Choices prefix="dogfree" label="Liberté globale" options={freedomLabels} value={dogFreedom} onChange={setDogFreedom} />
           <Text style={styles.label}>Une balade, plusieurs boucles</Text><Text style={styles.hint}>A est l’itinéraire principal. Vous pouvez dessiner une autre boucle depuis le même départ, ou retoucher une copie de l’itinéraire affiché.</Text>
           {variantDetails.map((v, i) => <View key={v.name} style={styles.card} testID={`variant-${v.name}`}>
-            <Text style={styles.text}>Itinéraire {v.name}{i === 0 ? ' · principal' : ''} · {v.distanceKm.toFixed(2)} km</Text>
+            <Text style={styles.text}>Itinéraire {v.name}{i === 0 ? ' · principal' : ''} · {formatNumber(v.distanceKm)} km</Text>
             <Text style={closed(v.draft) && usable(v.draft) ? styles.notice : styles.error}>{closed(v.draft) && usable(v.draft) ? 'Boucle complète' : 'À terminer avant publication'}</Text>
             <Text style={styles.hint}>Durée en minutes · estimation {v.estimate} min</Text>
             <TextInput testID={i === 0 ? 'walk-duration' : `walk-duration-${v.name}`} accessibilityLabel={`Durée de l’itinéraire ${v.name} en minutes`}
@@ -213,7 +214,7 @@ export function WalkCreationScreen({ edit }: { edit?: WalkEditDraft }) {
     </ScrollView>}
     {!!c.error && <Text testID="create-error" accessibilityRole="alert" style={[styles.error, { paddingHorizontal: 12, paddingVertical: 6 }]}>{c.error}</Text>}
     <View style={styles.creationDock}>
-      <View style={{ flex: 1 }}><Text testID="route-live-stats" style={styles.text}>{totals.distanceKm.toFixed(2)} km · {c.draft.legs.length} segments</Text>
+      <View style={{ flex: 1 }}><Text testID="route-live-stats" style={styles.text}>{formatNumber(totals.distanceKm)} km · {c.draft.legs.length} segments</Text>
         <Text testID="route-status" style={styles.dockHint}>{recording ? 'GPS actif' : isClosed ? 'Boucle fermée' : 'À refermer'}</Text></View>
       {step < 2 && <>
         <Pressable testID="toggle-tools" accessibilityLabel={panelOpen ? 'Réduire les outils' : 'Afficher les outils et les repères'} style={styles.mapTool} onPress={() => setPanelOpen(!panelOpen)}><Text style={styles.text}>{panelOpen ? 'Réduire' : 'Outils'}</Text></Pressable>

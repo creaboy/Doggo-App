@@ -41,12 +41,14 @@ def test_dog_discovery_search_uses_a_public_approximate_zone(monkeypatch):
             "id": "camille", "name": "Rio", "age_months": 42, "owner_name": "Camille",
             "area": "Dolomieu", "demo": False, "friendship": "outgoing",
         }]}
-        nearby = recorded[0][0]["$geoNear"]
-        assert nearby["near"]["coordinates"] == [5.5, 45.6]
-        assert nearby["maxDistance"] == 25000
-        assert nearby["query"] == {"visible": True, "_id": {"$ne": "viewer"}, "$or": [{"demo_for": {"$exists": False}}]}
+        nearby = recorded[0][0]["$match"]
+        assert nearby["discovery_point"]["$geoWithin"]["$centerSphere"] == [[5.5, 45.6], 25 / 6371]
+        assert nearby["visible"] is True
+        assert nearby["_id"] == {"$ne": "viewer"}
+        assert nearby["$or"] == [{"demo_for": {"$exists": False}}]
         assert client.get("/api/dogs/discover").json()["area"] == "Saint-Étienne"
         assert {"$match": {"owner.social.area_key": "saint-etienne"}} in recorded[1]
+        assert client.get("/api/dogs/discover/demo").json() == {"enabled": False, "area": "Saint-Étienne"}
         assert client.post("/api/dogs/discover/demo", json={"area": "Dolomieu"}).status_code == 404
 
 
@@ -68,6 +70,7 @@ def test_demo_dogs_keep_their_accounts_when_the_area_changes(monkeypatch):
     ))
     monkeypatch.setitem(server.app.dependency_overrides, server.current_user, lambda: {"user_id": "viewer"})
     with closing(TestClient(server.app)) as client:
+        assert client.get("/api/dogs/discover/demo").json() == {"enabled": True, "area": ""}
         first = client.post("/api/dogs/discover/demo", json={"zone": {"lat": 45.6123, "lng": 5.4982}})
         assert first.status_code == 200
         assert first.json()["created"] == len(dogs) == len(accounts) == 6

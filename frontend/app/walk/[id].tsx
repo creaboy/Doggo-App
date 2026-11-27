@@ -16,7 +16,7 @@ import { useAuth } from "../../src/AuthContext";
 import { useFavorites } from "../../src/FavoritesContext";
 import { WalkFeedback } from "../../src/WalkFeedback";
 import { WalkVerificationTag } from "../../src/WalkVerificationTag";
-import { environmentLabels, difficultyLabels, freedomLabels, formatDuration, timeAgo, poiTypeLabels, hazardTypeLabels, walkColor } from "../../src/labels";
+import { environmentLabels, difficultyLabels, freedomLabels, formatDuration, formatNumber, timeAgo, poiTypeLabels, hazardTypeLabels, walkColor } from "../../src/labels";
 
 export default function WalkDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -109,7 +109,7 @@ export default function WalkDetail() {
   const shareWalk = async () => {
     const base = (process.env.EXPO_PUBLIC_BACKEND_URL || "").replace(/\/$/, "");
     const url = `${base}/walk/${walk.id}`;
-    const message = `Check out this dog walk on Doggo — ${walk.title} (${walk.distance_km}km · ${formatDuration(walk.duration_min)})\n${url}`;
+    const message = `Découvre cette balade sur Doggo · ${walk.title} (${formatNumber(walk.distance_km)} km · ${formatDuration(walk.duration_min)})\n${url}`;
     try {
       if (Platform.OS === "web") {
         // Try native share first, fallback to clipboard
@@ -120,7 +120,7 @@ export default function WalkDetail() {
           return;
         }
         await Clipboard.setStringAsync(url);
-        showToast("Link copied to clipboard");
+        showToast("Lien copié.");
       } else {
         await Share.share({ message, url, title: walk.title });
       }
@@ -150,8 +150,9 @@ export default function WalkDetail() {
         <View style={styles.topCard}>
           <Text style={styles.walkTitle} testID="walk-detail-title">{walk.title}</Text>
           <WalkVerificationTag walk={walk} />
+          {walk.verification_demo && <Text style={styles.desc}>Cette balade contient des avis fictifs pour illustrer le badge.</Text>}
           <View style={styles.metaRow}>
-            <View style={styles.rating}><Star size={16} color={colors.warning} weight="fill" /><Text style={styles.ratingText}>{walk.rating_avg ? walk.rating_avg.toFixed(1) : "—"}</Text><Text style={styles.ratingCount}>({walk.rating_count})</Text></View>
+            <View style={styles.rating}><Star size={16} color={colors.warning} weight="fill" /><Text style={styles.ratingText}>{walk.rating_avg ? formatNumber(walk.rating_avg, 1) : "—"}</Text><Text style={styles.ratingCount}>({walk.rating_count})</Text></View>
             <Text style={styles.dot}>·</Text>
             <Text style={styles.metaText}>{environmentLabels[walk.environment]}</Text>
             <Text style={styles.dot}>·</Text>
@@ -172,14 +173,14 @@ export default function WalkDetail() {
 
           <View style={styles.statsGrid}>
             <StatBox icon={<Clock size={18} color={colors.brandPrimary} />} label={route.duration_min ? "Durée" : "Durée estimée"} value={formatDuration(duration)} />
-            <StatBox icon={<TrendUp size={18} color={colors.brandPrimary} />} label="Distance" value={`${route.distance_km} km`} />
-            <StatBox icon={<View style={[styles.stripe, { backgroundColor: walkColor(walk) }]} />} label={freedomLabels[walk.dog_freedom]} value={`${route.off_leash_pct}% free`} />
+            <StatBox icon={<TrendUp size={18} color={colors.brandPrimary} />} label="Distance" value={`${formatNumber(route.distance_km)} km`} />
+            <StatBox icon={<View style={[styles.stripe, { backgroundColor: walkColor(walk) }]} />} label={freedomLabels[walk.dog_freedom]} value={`${route.off_leash_pct} % sans laisse`} />
           </View>
         </View>
 
         {!!walk.variants?.length && <View style={[styles.section, { gap: 8 }]}><Text style={styles.hazardTitle}>Choisir une boucle</Text><View style={styles.metaRow}>
           {[{ name: 'A', distance_km: walk.distance_km }, ...walk.variants].map((v: any) => <Pressable key={v.name} testID={`view-variant-${v.name}`} style={[styles.outlineBtn, variantName === v.name && { backgroundColor: colors.surfaceTertiary }]}
-            onPress={() => { setVariantName(v.name); setSelectedSegment(null); }}><Text style={styles.outlineBtnText}>{v.name} · {v.distance_km} km</Text></Pressable>)}
+            onPress={() => { setVariantName(v.name); setSelectedSegment(null); }}><Text style={styles.outlineBtnText}>{v.name} · {formatNumber(v.distance_km)} km</Text></Pressable>)}
         </View></View>}
         {!hidden && <View style={[styles.section, { paddingTop: spacing.md }]}>
           <Pressable testID="start-walk-navigation" accessibilityRole="button" style={styles.sheetBtnPrimary}
@@ -228,31 +229,31 @@ export default function WalkDetail() {
           ))}
         </View>
 
-        <SectionHeader title={`Hazards (${hazards.length})`} action={{ label: "+ Add", onPress: () => user ? setHazardOpen(true) : router.push("/auth/login"), testID: "add-hazard" }} />
+        <SectionHeader title={`Dangers (${hazards.length})`} action={{ label: "+ Ajouter", onPress: () => user ? setHazardOpen(true) : router.push("/auth/login"), testID: "add-hazard" }} />
         <View style={styles.list}>
-          {hazards.length === 0 ? <Text style={styles.emptyText}>No hazards reported.</Text> : hazards.map((h: any, i: number) => (
+          {hazards.length === 0 ? <Text style={styles.emptyText}>Aucun danger signalé.</Text> : hazards.map((h: any, i: number) => (
             <View key={h.id || i} style={styles.hazardRow} testID={`hazard-${h.id || i}`}>
               <View style={[styles.iconBox, { backgroundColor: h.status === "resolved" ? colors.surfaceTertiary : "#FEE2E2" }]}>
                 <AnnotationIcon kind="hazard" type={h.type} color={h.status === "resolved" ? colors.muted : colors.error} />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.hazardTitle}>{hazardTypeLabels[h.type]}{h.status === "resolved" ? " · resolved" : ""}</Text>
+                <Text style={styles.hazardTitle}>{hazardTypeLabels[h.type]}{h.status === "resolved" ? " · disparu" : ""}</Text>
                 {!!h.description && <Text style={styles.hazardDesc}>{h.description}</Text>}
-                {!!h.last_confirmed_at && <Text style={styles.metaSmall}>Confirmed {timeAgo(h.last_confirmed_at)} · {h.confirmations || 0} confirmations</Text>}
+                {!!h.last_confirmed_at && <Text style={styles.metaSmall}>Confirmé {timeAgo(h.last_confirmed_at)} · {h.confirmations || 0} confirmations</Text>}
               </View>
               {h.status !== "resolved" && (
                 <View style={{ gap: 4 }}>
-                  <Pressable testID={`confirm-hazard-${h.id || i}`} onPress={() => respondToHazard(h, 'confirm')} style={styles.tinyBtn}><Text style={styles.tinyBtnText}>Still there</Text></Pressable>
-                  <Pressable testID={`resolve-hazard-${h.id || i}`} onPress={() => respondToHazard(h, 'resolve')} style={[styles.tinyBtn, { backgroundColor: colors.surfaceTertiary }]}><Text style={styles.tinyBtnText}>Gone</Text></Pressable>
+                  <Pressable testID={`confirm-hazard-${h.id || i}`} onPress={() => respondToHazard(h, 'confirm')} style={styles.tinyBtn}><Text style={styles.tinyBtnText}>Toujours présent</Text></Pressable>
+                  <Pressable testID={`resolve-hazard-${h.id || i}`} onPress={() => respondToHazard(h, 'resolve')} style={[styles.tinyBtn, { backgroundColor: colors.surfaceTertiary }]}><Text style={styles.tinyBtnText}>Disparu</Text></Pressable>
                 </View>
               )}
             </View>
           ))}
         </View>
 
-        <SectionHeader title={`Points of interest (${pois.length})`} />
+        <SectionHeader title={`Points d’intérêt (${pois.length})`} />
         <View style={styles.list}>
-          {pois.length === 0 ? <Text style={styles.emptyText}>No POIs yet.</Text> : pois.map((p: any) => (
+          {pois.length === 0 ? <Text style={styles.emptyText}>Aucun point d’intérêt signalé.</Text> : pois.map((p: any) => (
             <View key={p.id} style={styles.poiRow} testID={`poi-${p.id}`}>
               <View style={styles.iconBox}><AnnotationIcon kind="poi" type={p.type} color={colors.brandSecondary} /></View>
               <View style={{ flex: 1 }}>
@@ -263,7 +264,7 @@ export default function WalkDetail() {
           ))}
         </View>
 
-        <SectionHeader title={`Comments (${comments.length})`} />
+        <SectionHeader title={`Commentaires (${comments.length})`} />
         <View style={styles.list}>
           <View style={styles.commentInputRow}>
             <TextInput
@@ -271,13 +272,13 @@ export default function WalkDetail() {
               value={commentText}
               onChangeText={setCommentText}
               style={styles.commentInput}
-              placeholder={user ? "Share what you saw…" : "Sign in to comment"}
+              placeholder={user ? "Partage ce que tu as vu…" : "Connecte-toi pour commenter"}
               placeholderTextColor={colors.muted}
               editable={!!user}
               multiline
             />
             <Pressable testID="post-comment" style={styles.postBtn} onPress={postComment} disabled={posting || !user}>
-              <Text style={styles.postBtnText}>Post</Text>
+              <Text style={styles.postBtnText}>Publier</Text>
             </Pressable>
           </View>
           {comments.map((c: any) => (
@@ -314,9 +315,9 @@ function AnnotationIcon({ kind, type, color }: { kind: 'poi' | 'hazard'; type: s
 function LegendRow() {
   return (
     <View style={styles.legendRow}>
-      <LegendItem color={colors.success} label="Off-leash" />
-      <LegendItem color={colors.warning} label="Caution" />
-      <LegendItem color={colors.error} label="Leash" />
+      <LegendItem color={colors.success} label="Sans laisse" />
+      <LegendItem color={colors.warning} label="Prudence" />
+      <LegendItem color={colors.error} label="En laisse" />
     </View>
   );
 }
@@ -360,7 +361,7 @@ function AddHazardModal({ open, onClose, walkId, centerLat, centerLng, onDone }:
     <Modal transparent visible={open} animationType="slide" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg }]}>
-          <Text style={styles.sheetTitle}>Report a hazard</Text>
+          <Text style={styles.sheetTitle}>Signaler un danger</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm, paddingVertical: 4 }}>
             {Object.entries(hazardTypeLabels).map(([k, v]) => (
               <Pressable key={k} testID={`hz-type-${k}`} onPress={() => setType(k)} style={[styles.chip, type === k && styles.chipActive]}>
@@ -369,11 +370,11 @@ function AddHazardModal({ open, onClose, walkId, centerLat, centerLng, onDone }:
             ))}
           </ScrollView>
           <TextInput testID="hz-description" value={description} onChangeText={setDescription}
-            style={styles.textArea} placeholder="Describe the hazard (optional)" placeholderTextColor={colors.muted} multiline />
+            style={styles.textArea} placeholder="Décris le danger (facultatif)" placeholderTextColor={colors.muted} multiline />
           <Pressable testID="submit-hazard" style={styles.sheetBtnPrimary} onPress={submit} disabled={busy}>
-            {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.sheetBtnPrimaryText}>Report hazard</Text>}
+            {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.sheetBtnPrimaryText}>Envoyer le signalement</Text>}
           </Pressable>
-          <Pressable style={styles.sheetCancel} onPress={onClose}><Text style={styles.sheetCancelText}>Cancel</Text></Pressable>
+          <Pressable style={styles.sheetCancel} onPress={onClose}><Text style={styles.sheetCancelText}>Annuler</Text></Pressable>
         </View>
       </View>
     </Modal>

@@ -1,3 +1,4 @@
+import { formatNumber } from '../labels';
 import React from 'react';
 import { View, Text, Pressable, TextInput } from 'react-native';
 import { legDistance, resolvedLeg } from '../routeDraft';
@@ -20,7 +21,7 @@ export function SegmentEditor({ draft, selection, prefix, disabled, recording, o
   const leg = draft.legs[selection.index];
   const canInsert = !!selection.point && resolvedLeg(leg) && !disabled && !recording;
   return <View style={styles.card} testID={`${prefix}-editor`}>
-    <Text testID={`${prefix}-selected-label`} style={styles.text}>Segment {selection.index + 1} sélectionné · {(legDistance(leg) / 1000).toFixed(2)} km</Text>
+    <Text testID={`${prefix}-selected-label`} style={styles.text}>Segment {selection.index + 1} sélectionné · {formatNumber(legDistance(leg) / 1000)} km</Text>
     <SegmentPicker prefix={`${prefix}-rule`} value={leg.freedom} onChange={value => onFreedom(selection.index, value)} disabled={disabled} />
     {onPath && <View style={styles.row}>{[false, true].map(offPath => <Pressable key={String(offPath)} disabled={disabled} testID={`${prefix}-path-${offPath ? 'direct' : 'paths'}`}
       style={[styles.chip, !!leg.offPath === offPath && styles.active]} onPress={() => { if (!!leg.offPath !== offPath) onPath(selection.index, offPath); }}>

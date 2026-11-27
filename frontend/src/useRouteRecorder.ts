@@ -35,7 +35,11 @@ export function useRouteRecorder(onPoint: (point: GpsSample) => void, onError: (
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
       if (token !== generation.current) return;
-      if (permission.status !== 'granted') throw new Error('Autorisez la localisation pour enregistrer votre balade.');
+      if (permission.status !== 'granted') {
+        active.current = false;
+        callbacks.current.onError('Autorisez la localisation pour enregistrer votre balade.');
+        return;
+      }
       const accept = (loc: Location.LocationObject) => {
         if (!active.current || token !== generation.current) return;
         if (!usableFix(loc, lastFix.current)) {
@@ -51,8 +55,8 @@ export function useRouteRecorder(onPoint: (point: GpsSample) => void, onError: (
       const watcher = await Location.watchPositionAsync({ accuracy: Location.Accuracy.BestForNavigation, distanceInterval: 3, timeInterval: 2000 }, accept);
       if (!active.current || token !== generation.current) { watcher.remove(); return; }
       sub.current = watcher; setRecording(true);
-    } catch (e: any) {
-      if (token === generation.current) { active.current = false; callbacks.current.onError(e.message || 'Le GPS est indisponible. Votre tracé est conservé.'); }
+    } catch {
+      if (token === generation.current) { active.current = false; callbacks.current.onError('Le GPS est indisponible. Votre tracé est conservé.'); }
     } finally { if (token === generation.current) setStarting(false); }
   };
   const reset = () => { stop(); lastFix.current = null; setPosition(null); setSignal(''); };

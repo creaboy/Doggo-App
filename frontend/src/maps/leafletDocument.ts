@@ -20,7 +20,7 @@ function calcZoom(latDelta: number, lngDelta: number): number {
 
 export function buildMapDocument(region: Region): string {
   const zoom = calcZoom(region.latitudeDelta, region.longitudeDelta);
-  return `<!doctype html><html><head>
+  return `<!doctype html><html lang="fr"><head>
 <meta charset="utf-8" />
 <meta name="viewport" content="initial-scale=1.0,maximum-scale=1.0,user-scalable=no" />
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -85,7 +85,7 @@ window.addEventListener('unhandledrejection', function(){ post({type:'error'}); 
           .on('loading', function(){ failed = false; })
           .on('tileerror', fail).on('load', loaded).addTo(map);
       } else {
-        if (!L.maplibreGL) throw new Error('MapLibre unavailable');
+        if (!L.maplibreGL) throw new Error('MapLibre est indisponible.');
         basemapLayer = L.maplibreGL({updateInterval:16, style:${JSON.stringify(LIBERTY_STYLE_URL)}, attributionControl:false});
         // Keep the adapter's live vector-camera updates during pinch and inertia.
         // Transforming a frozen canvas here prevents labels/tiles from rendering.

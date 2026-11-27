@@ -6,13 +6,13 @@ import { Star, MapPin, Clock, TrendUp, X, SlidersHorizontal, List as ListIcon, M
 import { colors, radius, spacing } from "../../src/theme";
 import { api } from "../../src/api";
 import { DoggoMap } from "../../src/DoggoMap";
-import { environmentLabels, difficultyLabels, freedomLabels, formatDuration, walkColor } from "../../src/labels";
+import { environmentLabels, difficultyLabels, freedomLabels, formatDuration, formatNumber, walkColor } from "../../src/labels";
 import { useFavorites } from "../../src/FavoritesContext";
 import { useAuth } from "../../src/AuthContext";
 import { useUserLocation, distanceKm } from "../../src/useUserLocation";
 import { DigestModal } from "../../src/DigestModal";
 import { WalkVerificationTag } from "../../src/WalkVerificationTag";
-import { isWalkVerified } from "../../src/walkVerification";
+import { isWalkVerified, WALK_REVIEW_THRESHOLD } from "../../src/walkVerification";
 
 type Walk = any;
 
@@ -20,9 +20,9 @@ const ENV_OPTIONS = ["all", "forest", "fields", "city", "beach", "mountain", "mi
 const DIFF_OPTIONS = ["all", "easy", "moderate", "sporty"];
 const FREE_OPTIONS = ["all", "free", "partial", "leash"];
 const SORT_OPTIONS: { key: "recommended" | "distance" | "rating"; label: string }[] = [
-  { key: "recommended", label: "Recommended" },
-  { key: "distance", label: "Nearest" },
-  { key: "rating", label: "Top rated" },
+  { key: "recommended", label: "Recommandées" },
+  { key: "distance", label: "Les plus proches" },
+  { key: "rating", label: "Les mieux notées" },
 ];
 
 export default function ExploreScreen() {
@@ -37,6 +37,7 @@ export default function ExploreScreen() {
   const [digestOpen, setDigestOpen] = useState(false);
   const [filters, setFilters] = useState({ environment: "all", difficulty: "all", dog_freedom: "all", min_rating: 0, max_duration: 0 });
   const [envFilter, setEnvFilter] = useState<string>("all");
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [sortKey, setSortKey] = useState<"recommended" | "distance" | "rating">("recommended");
   const { loc: userLoc, status: locStatus } = useUserLocation(sortKey === "distance");
 
@@ -49,15 +50,16 @@ export default function ExploreScreen() {
       if (eff.difficulty !== "all") qs.set("difficulty", eff.difficulty);
       if (eff.dog_freedom !== "all") qs.set("dog_freedom", eff.dog_freedom);
       if (eff.min_rating > 0) qs.set("min_rating", String(eff.min_rating));
+      if (verifiedOnly) qs.set("min_review_count", String(WALK_REVIEW_THRESHOLD + 1));
       if (eff.max_duration > 0) qs.set("max_duration", String(eff.max_duration));
       const data = await api(`/walks?${qs.toString()}`, { signal });
       if (!signal?.aborted) setWalks(data);
     } catch (e: any) {
-      if (!signal?.aborted) setErr(e.message || "Failed to load");
+      if (!signal?.aborted) setErr(e.message || "Impossible de charger les balades.");
     } finally {
       if (!signal?.aborted) { setLoading(false); setRefreshing(false); }
     }
-  }, [filters, envFilter]);
+  }, [filters, envFilter, verifiedOnly]);
 
   useFocusEffect(useCallback(() => {
     const request = new AbortController();
@@ -66,7 +68,7 @@ export default function ExploreScreen() {
   }, [load]));
 
   const displayWalks = useMemo(() => {
-    let list = walks.slice();
+    let list = verifiedOnly ? walks.filter(isWalkVerified) : walks.slice();
     if (sortKey === "distance" && userLoc) {
       list = list
         .map((w) => ({ ...w, _dist: distanceKm(userLoc, { lat: w.start_lat, lng: w.start_lng }) }))
@@ -78,7 +80,7 @@ export default function ExploreScreen() {
         (b.last_verified_at ? Date.parse(b.last_verified_at) : 0) - (a.last_verified_at ? Date.parse(a.last_verified_at) : 0));
     }
     return list;
-  }, [walks, sortKey, userLoc]);
+  }, [walks, sortKey, userLoc, verifiedOnly]);
 
   const region = useMemo(() => {
     if (displayWalks.length === 0) return { latitude: 48.85, longitude: 2.35, latitudeDelta: 4, longitudeDelta: 4 };
@@ -120,10 +122,14 @@ export default function ExploreScreen() {
           </View>
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
+          <Pressable testID="filter-verified-walks" accessibilityRole="checkbox" accessibilityState={{ checked: verifiedOnly }}
+            onPress={() => setVerifiedOnly(value => !value)} style={[styles.chip, verifiedOnly && styles.chipActive]}>
+            <Text style={[styles.chipText, verifiedOnly && styles.chipTextActive]}>Balade vérifiée</Text>
+          </Pressable>
           {ENV_OPTIONS.map((e) => (
             <Pressable key={e} testID={`env-chip-${e}`} onPress={() => setEnvFilter(e)}
               style={[styles.chip, envFilter === e && styles.chipActive]}>
-              <Text style={[styles.chipText, envFilter === e && styles.chipTextActive]}>{e === "all" ? "All" : environmentLabels[e]}</Text>
+              <Text style={[styles.chipText, envFilter === e && styles.chipTextActive]}>{e === "all" ? "Toutes" : environmentLabels[e]}</Text>
             </Pressable>
           ))}
         </ScrollView>
@@ -135,10 +141,10 @@ export default function ExploreScreen() {
             </Pressable>
           ))}
           {sortKey === "distance" && locStatus === "denied" && (
-            <Text style={styles.locWarn}>Location denied — enable to sort by distance</Text>
+            <Text style={styles.locWarn}>Autorise la localisation pour trier par distance.</Text>
           )}
           {sortKey === "distance" && locStatus === "requesting" && (
-            <Text style={styles.locWarn}>Getting location…</Text>
+            <Text style={styles.locWarn}>Recherche de ta position…</Text>
           )}
         </ScrollView>
       </View>
@@ -148,7 +154,7 @@ export default function ExploreScreen() {
       ) : err ? (
         <View style={styles.center}>
           <Text style={styles.err}>{err}</Text>
-          <Pressable style={styles.retryBtn} onPress={() => void load()}><Text style={styles.retryText}>Retry</Text></Pressable>
+          <Pressable style={styles.retryBtn} onPress={() => void load()}><Text style={styles.retryText}>Réessayer</Text></Pressable>
         </View>
       ) : viewMode === "map" ? (
         <View style={{ flex: 1 }}>
@@ -169,7 +175,7 @@ export default function ExploreScreen() {
               keyExtractor={(w) => w.id}
               contentContainerStyle={{ paddingHorizontal: spacing.md, gap: spacing.md }}
               renderItem={({ item }) => <MiniCard walk={item} onPress={() => router.push(`/walk/${item.id}`)} />}
-              ListEmptyComponent={<View style={styles.emptyMini}><Text style={styles.mutedText}>No walks match your filters</Text></View>}
+              ListEmptyComponent={<View style={styles.emptyMini}><Text style={styles.mutedText}>Aucune balade ne correspond à tes filtres.</Text></View>}
             />
           </View>
         </View>
@@ -180,7 +186,7 @@ export default function ExploreScreen() {
           contentContainerStyle={{ padding: spacing.md, gap: spacing.md, paddingBottom: spacing.xxl }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} />}
           renderItem={({ item }) => <WalkCard walk={item} onPress={() => router.push(`/walk/${item.id}`)} />}
-          ListEmptyComponent={<View style={styles.center}><Text style={styles.mutedText}>No walks match your filters</Text></View>}
+          ListEmptyComponent={<View style={styles.center}><Text style={styles.mutedText}>Aucune balade ne correspond à tes filtres.</Text></View>}
         />
       )}
 
@@ -208,8 +214,8 @@ export function MiniCard({ walk, onPress }: { walk: any; onPress: () => void }) 
         <WalkVerificationTag walk={walk} />
         <View style={styles.miniStatsRow}>
           <View style={styles.miniStat}><Clock size={13} color={colors.muted} /><Text style={styles.miniStatText}>{formatDuration(walk.duration_min)}</Text></View>
-          <View style={styles.miniStat}><TrendUp size={13} color={colors.muted} /><Text style={styles.miniStatText}>{walk.distance_km} km</Text></View>
-          <View style={styles.miniStat}><Star size={13} color={colors.warning} weight="fill" /><Text style={styles.miniStatText}>{walk.rating_avg || "—"}</Text></View>
+          <View style={styles.miniStat}><TrendUp size={13} color={colors.muted} /><Text style={styles.miniStatText}>{formatNumber(walk.distance_km)} km</Text></View>
+          <View style={styles.miniStat}><Star size={13} color={colors.warning} weight="fill" /><Text style={styles.miniStatText}>{walk.rating_avg ? formatNumber(walk.rating_avg, 1) : "—"}</Text></View>
         </View>
       </View>
     </Pressable>
@@ -237,8 +243,8 @@ export function WalkCard({ walk, onPress }: { walk: any; onPress: () => void }) 
           <WalkVerificationTag walk={walk} />
           <View style={styles.statsRow}>
             <Stat icon={<Clock size={14} color={colors.muted} />} value={formatDuration(walk.duration_min)} />
-            <Stat icon={<TrendUp size={14} color={colors.muted} />} value={`${walk.distance_km} km`} />
-            <Stat icon={<Star size={14} color={colors.warning} weight="fill" />} value={walk.rating_avg ? walk.rating_avg.toFixed(1) : "—"} extra={walk.rating_count ? `(${walk.rating_count})` : ""} />
+            <Stat icon={<TrendUp size={14} color={colors.muted} />} value={`${formatNumber(walk.distance_km)} km`} />
+            <Stat icon={<Star size={14} color={colors.warning} weight="fill" />} value={walk.rating_avg ? formatNumber(walk.rating_avg, 1) : "—"} extra={walk.rating_count ? `(${walk.rating_count})` : ""} />
           </View>
           {!!walk.last_verified_at && <Text style={styles.verified}>Parcours confirmé · {new Date(walk.last_verified_at).toLocaleDateString('fr-FR')}</Text>}
         </View>
@@ -269,18 +275,18 @@ function FilterModal({ open, onClose, filters, setFilters }: any) {
       <View style={styles.modalBackdrop}>
         <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg }]}>
           <View style={styles.sheetHeader}>
-            <Text style={styles.sheetTitle}>Filters</Text>
+            <Text style={styles.sheetTitle}>Filtres</Text>
             <Pressable testID="close-filters" onPress={onClose}><X size={22} color={colors.onSurface} /></Pressable>
           </View>
           <ScrollView contentContainerStyle={{ paddingBottom: spacing.md, gap: spacing.lg }}>
-            <FilterGroup label="Difficulty" options={DIFF_OPTIONS} value={local.difficulty} onChange={(v: string) => setLocal({ ...local, difficulty: v })} labels={{ all: "All", ...difficultyLabels }} />
-            <FilterGroup label="Dog freedom" options={FREE_OPTIONS} value={local.dog_freedom} onChange={(v: string) => setLocal({ ...local, dog_freedom: v })} labels={{ all: "All", ...freedomLabels }} />
-            <FilterGroup label="Max duration" options={["0", "30", "60", "90", "120"]} value={String(local.max_duration)} onChange={(v: string) => setLocal({ ...local, max_duration: Number(v) })} labels={{ "0": "Any", "30": "≤30min", "60": "≤1h", "90": "≤1h30", "120": "≤2h" }} />
-            <FilterGroup label="Minimum rating" options={["0", "3", "4", "4.5"]} value={String(local.min_rating)} onChange={(v: string) => setLocal({ ...local, min_rating: Number(v) })} labels={{ "0": "Any", "3": "3+", "4": "4+", "4.5": "4.5+" }} />
+            <FilterGroup label="Difficulté" id="Difficulty" options={DIFF_OPTIONS} value={local.difficulty} onChange={(v: string) => setLocal({ ...local, difficulty: v })} labels={{ all: "Toutes", ...difficultyLabels }} />
+            <FilterGroup label="Liberté du chien" id="Dog freedom" options={FREE_OPTIONS} value={local.dog_freedom} onChange={(v: string) => setLocal({ ...local, dog_freedom: v })} labels={{ all: "Toutes", ...freedomLabels }} />
+            <FilterGroup label="Durée maximale" id="Max duration" options={["0", "30", "60", "90", "120"]} value={String(local.max_duration)} onChange={(v: string) => setLocal({ ...local, max_duration: Number(v) })} labels={{ "0": "Sans limite", "30": "≤ 30 min", "60": "≤ 1 h", "90": "≤ 1 h 30", "120": "≤ 2 h" }} />
+            <FilterGroup label="Note minimale" id="Minimum rating" options={["0", "3", "4", "4.5"]} value={String(local.min_rating)} onChange={(v: string) => setLocal({ ...local, min_rating: Number(v) })} labels={{ "0": "Sans limite", "3": "3+", "4": "4+", "4.5": "4,5+" }} />
           </ScrollView>
           <View style={styles.sheetActions}>
-            <Pressable testID="clear-filters" style={styles.secondaryBtn} onPress={clear}><Text style={styles.secondaryBtnText}>Reset</Text></Pressable>
-            <Pressable testID="apply-filters" style={styles.primaryBtn} onPress={apply}><Text style={styles.primaryBtnText}>Apply</Text></Pressable>
+            <Pressable testID="clear-filters" style={styles.secondaryBtn} onPress={clear}><Text style={styles.secondaryBtnText}>Réinitialiser</Text></Pressable>
+            <Pressable testID="apply-filters" style={styles.primaryBtn} onPress={apply}><Text style={styles.primaryBtnText}>Appliquer</Text></Pressable>
           </View>
         </View>
       </View>
@@ -288,13 +294,13 @@ function FilterModal({ open, onClose, filters, setFilters }: any) {
   );
 }
 
-function FilterGroup({ label, options, value, onChange, labels }: any) {
+function FilterGroup({ id, label, options, value, onChange, labels }: any) {
   return (
     <View>
       <Text style={styles.groupLabel}>{label}</Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
         {options.map((o: string) => (
-          <Pressable key={o} testID={`filter-${label}-${o}`} onPress={() => onChange(o)} style={[styles.chip, value === o && styles.chipActive]}>
+          <Pressable key={o} testID={`filter-${id}-${o}`} onPress={() => onChange(o)} style={[styles.chip, value === o && styles.chipActive]}>
             <Text style={[styles.chipText, value === o && styles.chipTextActive]}>{labels[o] ?? o}</Text>
           </Pressable>
         ))}

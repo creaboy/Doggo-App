@@ -1,22 +1,17 @@
 import { colors } from "./theme";
+import { dangerOptions, featureOptions, interestOptions } from "./create/routeMetadata";
 
 export const environmentLabels: Record<string, string> = {
-  forest: "Forest", fields: "Fields", city: "City", beach: "Beach", mountain: "Mountain", mixed: "Mixed",
+  forest: "Forêt", fields: "Campagne", city: "Ville", beach: "Plage", mountain: "Montagne", mixed: "Mixte",
 };
-export const difficultyLabels: Record<string, string> = { easy: "Easy", moderate: "Moderate", sporty: "Sporty" };
-export const freedomLabels: Record<string, string> = { free: "Off-leash", partial: "Partially off-leash", leash: "Leash required" };
-export const featureLabels: Record<string, string> = {
-  shade: "Shade", water: "Water", swimming: "Swimming", parking: "Parking", low_traffic: "Low traffic", quiet: "Quiet", easy_path: "Easy path",
-};
+export const difficultyLabels: Record<string, string> = { easy: "Facile", moderate: "Modérée", sporty: "Sportive" };
+export const freedomLabels: Record<string, string> = { free: "Sans laisse", partial: "Selon les portions", leash: "En laisse" };
+export const featureLabels = featureOptions;
 
-export const poiTypeLabels: Record<string, string> = {
-  water: "Water", swimming: "Dog swim", parking: "Parking", viewpoint: "Viewpoint", trash: "Trash bin", other: "Other",
-};
+export const poiTypeLabels = interestOptions;
 
 export const hazardTypeLabels: Record<string, string> = {
-  cars: "Dangerous road", crossing: "Traversée de route à surveiller", caterpillars: "Caterpillars", boars: "Wild boars",
-  livestock: "Livestock", aggressive_dogs: "Aggressive dogs", toxic: "Toxic plants/food", hunting: "Hunting",
-  path_closed: "Path closed", dogs_prohibited: "Dogs prohibited", event: "Événement sur le parcours", other: "Other",
+  ...dangerOptions, event: "Événement sur le parcours",
 };
 
 export const freedomColor = { free: colors.success, caution: colors.warning, leash: colors.error };
@@ -29,16 +24,22 @@ export function timeAgo(iso?: string) {
   const d = new Date(iso).getTime();
   const diff = Date.now() - d;
   const day = 86400000;
-  if (diff < 3600000) return `${Math.max(1, Math.floor(diff / 60000))}m ago`;
-  if (diff < day) return `${Math.floor(diff / 3600000)}h ago`;
+  if (!Number.isFinite(diff)) return "";
+  if (diff < 60000) return "à l’instant";
+  if (diff < 3600000) return `il y a ${Math.floor(diff / 60000)} min`;
+  if (diff < day) return `il y a ${Math.floor(diff / 3600000)} h`;
   const days = Math.floor(diff / day);
-  if (days < 30) return `${days}d ago`;
-  return `${Math.floor(days / 30)}mo ago`;
+  if (days < 30) return `il y a ${days} jour${days > 1 ? "s" : ""}`;
+  return `il y a ${Math.floor(days / 30)} mois`;
 }
 
 export function formatDuration(min: number) {
-  if (min < 60) return `${min}min`;
+  if (min < 60) return `${min} min`;
   const h = Math.floor(min / 60);
   const m = min % 60;
-  return m ? `${h}h${String(m).padStart(2, "0")}` : `${h}h`;
+  return m ? `${h} h ${String(m).padStart(2, "0")}` : `${h} h`;
+}
+
+export function formatNumber(value: number, maximumFractionDigits = 2) {
+  return value.toLocaleString("fr-FR", { maximumFractionDigits });
 }

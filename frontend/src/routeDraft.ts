@@ -1,5 +1,6 @@
 import type { LatLng, SegmentInput } from './DoggoMap';
 import type { SegmentDetails } from './create/routeMetadata';
+import { formatNumber } from './labels';
 export type Freedom = SegmentInput['freedom'];
 export type GpsSample = LatLng & { timestamp: number; accuracy: number };
 export type Leg = SegmentInput & SegmentDetails & { id?: string; source: 'draw' | 'gps' | 'return'; snapped?: boolean; sealed?: boolean; gpsSamples?: GpsSample[] };
@@ -59,7 +60,7 @@ export function regionFor(d: Draft) {
   return { latitude: (north + south) / 2, longitude: (east + west) / 2,
     latitudeDelta: Math.max(.001, (north - south) * 1.5), longitudeDelta: Math.max(.001, (east - west) * 1.5) };
 }
-export const formatMeters = (value: number) => value > 20 && value < 21 ? `${(Math.ceil(value * 10) / 10).toFixed(1)} m` : value < 1000 ? `${Math.round(value)} m` : `${(value / 1000).toFixed(2)} km`;
+export const formatMeters = (value: number) => value > 20 && value < 21 ? `${formatNumber(Math.ceil(value * 10) / 10, 1)} m` : value < 1000 ? `${formatNumber(Math.round(value))} m` : `${formatNumber(value / 1000)} km`;
 export type DraftPoint = { index: number; coordinate: LatLng; start: boolean; internal: boolean };
 // Ordered points of the draft: the start, then the end of every segment.
 // The closing point of a loop IS the start point, so it is not listed a second time.

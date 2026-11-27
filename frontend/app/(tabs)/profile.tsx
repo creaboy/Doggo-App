@@ -6,7 +6,7 @@ import { CaretRight, PawPrint, SignOut, Star, PathIcon, Users } from "phosphor-r
 import { useAuth } from "../../src/AuthContext";
 import { colors, radius, spacing } from "../../src/theme";
 import { api } from "../../src/api";
-import { formatDuration, environmentLabels, difficultyLabels, timeAgo } from "../../src/labels";
+import { formatDuration, formatNumber, environmentLabels, difficultyLabels, timeAgo } from "../../src/labels";
 import type { SocialProfile } from "../../src/social";
 
 export default function ProfileScreen() {
@@ -42,9 +42,9 @@ export default function ProfileScreen() {
   if (!user) {
     return (
       <View style={[styles.center, { paddingTop: insets.top }]}>
-        <Text style={styles.title}>You're browsing as guest</Text>
+        <Text style={styles.title}>Tu navigues en mode invité</Text>
         <Pressable testID="go-to-login" style={styles.primaryBtn} onPress={() => router.replace("/auth/login")}>
-          <Text style={styles.primaryBtnText}>Sign in</Text>
+          <Text style={styles.primaryBtnText}>Se connecter</Text>
         </Pressable>
       </View>
     );
@@ -81,20 +81,20 @@ export default function ProfileScreen() {
         <CaretRight size={18} color={colors.muted} />
       </Pressable>}
       <View style={styles.statsRow}>
-        <StatBox label="Walks created" value={walks.length} />
-        <StatBox label="Ratings given" value={activity?.ratings.length ?? 0} />
-        <StatBox label="Comments" value={activity?.comments.length ?? 0} />
+        <StatBox label="Balades créées" value={walks.length} />
+        <StatBox label="Avis donnés" value={activity?.ratings.length ?? 0} />
+        <StatBox label="Commentaires" value={activity?.comments.length ?? 0} />
       </View>
 
-      <Text style={styles.section}>My walks</Text>
+      <Text style={styles.section}>Mes balades</Text>
       {loading ? (
         <ActivityIndicator color={colors.brandPrimary} style={{ marginTop: spacing.lg }} />
       ) : walks.length === 0 ? (
         <View style={styles.empty}>
           <PathIcon size={32} color={colors.muted} />
-          <Text style={styles.emptyText}>You haven't published any walks yet</Text>
+          <Text style={styles.emptyText}>Tu n’as encore publié aucune balade.</Text>
           <Pressable testID="go-create" style={styles.primaryBtn} onPress={() => router.push("/(tabs)/create")}>
-            <Text style={styles.primaryBtnText}>Create your first walk</Text>
+            <Text style={styles.primaryBtnText}>Créer ta première balade</Text>
           </Pressable>
         </View>
       ) : (
@@ -103,11 +103,11 @@ export default function ProfileScreen() {
             <Pressable key={w.id} testID={`my-walk-${w.id}`} style={styles.walkRow} onPress={() => router.push(`/walk/${w.id}`)}>
               <View>
                 <Text style={styles.walkTitle}>{w.title}</Text>
-                <Text style={styles.walkSub}>{environmentLabels[w.environment]} · {formatDuration(w.duration_min)} · {w.distance_km} km</Text>
+                <Text style={styles.walkSub}>{environmentLabels[w.environment]} · {formatDuration(w.duration_min)} · {formatNumber(w.distance_km)} km</Text>
                 {w.moderation_status === 'correction_requested' && <Text style={[styles.walkSub, { color: colors.error }]}>Correction demandée</Text>}
                 {w.moderation_status === 'hidden' && <Text style={[styles.walkSub, { color: colors.error }]}>Balade masquée</Text>}
               </View>
-              <View style={styles.ratingRow}><Star size={14} color={colors.warning} weight="fill" /><Text style={styles.ratingText}>{w.rating_avg || "—"}</Text></View>
+              <View style={styles.ratingRow}><Star size={14} color={colors.warning} weight="fill" /><Text style={styles.ratingText}>{w.rating_avg ? formatNumber(w.rating_avg, 1) : "—"}</Text></View>
             </Pressable>
           ))}
         </View>
@@ -115,7 +115,7 @@ export default function ProfileScreen() {
 
       {activity?.comments.length ? (
         <>
-          <Text style={styles.section}>Recent comments</Text>
+          <Text style={styles.section}>Commentaires récents</Text>
           <View style={{ paddingHorizontal: spacing.md, gap: spacing.md }}>
             {activity.comments.slice(0, 5).map((c) => (
               <View key={c.id} style={styles.commentRow}>

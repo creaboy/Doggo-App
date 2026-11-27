@@ -1,4 +1,5 @@
 """Creation persists complete route families and rejects invalid drafts before writes."""
+import asyncio
 import copy
 import sys
 from pathlib import Path
@@ -207,3 +208,33 @@ def test_only_configured_admin_can_hide_walk(api, monkeypatch):
     assert database.walks.documents[0]['moderation_status'] == 'hidden'
     assert client.get(f'/api/walks/{walk_id}').status_code == 404
     assert client.post(f'/api/walks/{walk_id}/confirm', json={'accurate': True}).status_code == 404
+
+
+def test_demo_verification_adds_six_distinct_reviews_once(monkeypatch):
+    ratings = {}
+    saved = []
+
+    async def find_walk(query, projection):
+        assert query == {"created_by": "user_demo0001", "title": "Parc Montsouris urbain"}
+        return {"id": "parc"}
+
+    async def write_review(query, changes, upsert):
+        assert upsert
+        ratings.setdefault(query["_id"], changes["$setOnInsert"])
+
+    async def summarize(length):
+        return [{"count": len(ratings), "avg": sum(row["stars"] for row in ratings.values()) / len(ratings)}]
+
+    async def write_walk(query, changes):
+        assert query == {"id": "parc"}
+        saved.append(changes["$set"])
+
+    monkeypatch.setattr(server, "local_demo_enabled", lambda: True)
+    monkeypatch.setattr(server, "db", SimpleNamespace(
+        walks=SimpleNamespace(find_one=find_walk, update_one=write_walk),
+        ratings=SimpleNamespace(update_one=write_review, aggregate=lambda stages: SimpleNamespace(to_list=summarize)),
+    ))
+    asyncio.run(server.seed_verified_walk())
+    asyncio.run(server.seed_verified_walk())
+    assert len({row["user_id"] for row in ratings.values()}) == len(ratings) == 6
+    assert saved == [{"rating_count": 6, "rating_avg": 4.67, "verification_demo": True}] * 2

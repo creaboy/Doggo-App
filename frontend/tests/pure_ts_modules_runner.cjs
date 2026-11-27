@@ -69,7 +69,7 @@ test('routeDraft thresholds and formatting near 20m are exact', () => {
   assert.equal(routeDraft.withinClosingDistance(20.1), false);
   assert.equal(routeDraft.withinClosingDistance(21), false);
   assert.equal(routeDraft.withinClosingDistance(500), false);
-  assert.equal(routeDraft.formatMeters(20.4), '20.4 m');
+  assert.equal(routeDraft.formatMeters(20.4), '20,4 m');
   assert.notEqual(routeDraft.formatMeters(20.4), '20 m');
 });
 

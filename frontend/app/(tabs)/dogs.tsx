@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Crosshair, PawPrint } from 'phosphor-react-native';
-import { api } from '../../src/api';
+import { api, ApiError } from '../../src/api';
 import { formatDogAge } from '../../src/DogProfile';
 import { colors, radius, spacing } from '../../src/theme';
 import { approximateZone, requestUserLocation, type UserLoc } from '../../src/useUserLocation';
@@ -12,6 +12,7 @@ import type { Friend } from '../../src/social';
 type Criteria = { q: string; area: string; zone?: UserLoc };
 type Dog = { id: string; name: string; age_months: number; owner_name: string; area: string; demo: boolean; friendship: Friend['status'] | null };
 type Result = { profiles: Dog[]; area: string; can_seed_demo: boolean };
+type DemoSettings = { enabled: boolean; area: string };
 
 export default function DogsScreen() {
   const router = useRouter();
@@ -20,6 +21,8 @@ export default function DogsScreen() {
   const [town, setTown] = useState('');
   const [criteria, setCriteria] = useState<Criteria>({ q: '', area: '' });
   const [result, setResult] = useState<Result>();
+  const [demo, setDemo] = useState<DemoSettings>();
+  const [demoError, setDemoError] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -28,14 +31,35 @@ export default function DogsScreen() {
 
   useFocusEffect(useCallback(() => {
     const request = new AbortController();
+    setDemoError('');
+    void api('/dogs/discover/demo', { signal: request.signal }).then(settings => {
+      if (!request.signal.aborted) setDemo(settings);
+    }).catch(e => {
+      if (!request.signal.aborted && e instanceof ApiError && e.status === 404) {
+        setDemoError('Pour accéder aux profils de test, relance le serveur Doggo avec start-dev.bat après la mise à jour.');
+      }
+    });
+    return () => request.abort();
+  }, []));
+
+  useFocusEffect(useCallback(() => {
+    const request = new AbortController();
     const { q, area, zone } = criteria;
-    const params = new URLSearchParams(zone ? { q, lat: String(zone.lat), lng: String(zone.lng) } : { q, area });
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (zone) {
+      params.set('lat', String(zone.lat));
+      params.set('lng', String(zone.lng));
+    } else if (area) params.set('area', area);
     setLoading(true);
     setError('');
     void api(`/dogs/discover?${params}`, { signal: request.signal }).then((data: Result) => {
       if (!request.signal.aborted) setResult(data);
-    }).catch(() => {
-      if (!request.signal.aborted) setError('Recherche indisponible. Réessaie.');
+    }).catch(e => {
+      if (request.signal.aborted) return;
+      setResult(undefined);
+      setError(e instanceof ApiError && e.status === 404 ? 'Le serveur Doggo doit être mis à jour puis redémarré.'
+        : e instanceof Error ? e.message : 'Recherche indisponible. Réessaie.');
     }).finally(() => { if (!request.signal.aborted) setLoading(false); });
     return () => request.abort();
   }, [criteria]));
@@ -57,13 +81,19 @@ export default function DogsScreen() {
   });
 
   const seed = () => run(async () => {
-    const area = criteria.zone ? '' : town.trim() || result?.area || '';
+    const area = criteria.zone ? '' : town.trim() || result?.area || demo?.area || '';
+    let zone = criteria.zone;
+    if (!zone && !area) {
+      const location = await requestUserLocation();
+      if (!location) { setError('Position indisponible. Saisis une commune pour créer les profils de test.'); return; }
+      zone = approximateZone(location);
+    }
     const data = await api('/dogs/discover/demo', {
-      method: 'POST', body: JSON.stringify({ zone: criteria.zone, area }),
+      method: 'POST', body: JSON.stringify({ zone, area }),
     });
     setTestEmail(data.login_email);
     setName('');
-    setCriteria({ q: '', area, zone: criteria.zone });
+    setCriteria({ q: '', area, zone });
   });
 
   const friendAction = (dog: Dog) => run(async () => {
@@ -98,9 +128,12 @@ export default function DogsScreen() {
       {!criteria.zone && !!result?.area && <Text style={styles.hint}>{result.area}</Text>}
     </View>
     {!!error && <Text accessibilityRole="alert" style={{ color: colors.error }}>{error}</Text>}
-    {result?.can_seed_demo && !!(criteria.zone || town.trim() || result.area) && (
-      <Button label="Ajouter six profils de test ici" onPress={seed} disabled={busy || loading} />
+    {!!error && !busy && <Button label="Relancer la recherche" onPress={() => setCriteria(current => ({ ...current }))} />}
+    {(demo?.enabled ?? result?.can_seed_demo) && (
+      <Button label="Ajouter six profils de test ici" onPress={seed} disabled={busy} />
     )}
+    {demoError && <Text style={styles.hint}>{demoError}</Text>}
+    {__DEV__ && demo?.enabled === false && <Text style={styles.hint}>Pour créer les profils de test, lance Doggo avec le lanceur de développement et MongoDB en local.</Text>}
     {!!testEmail && <View>
       <Text style={styles.hint}>Compte de test de Camille et Rio pour accepter une invitation</Text>
       <Text style={styles.hint} selectable>{testEmail}</Text>

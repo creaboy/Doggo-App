@@ -32,10 +32,16 @@ DEMO_DOGS = [
     ("Samir", "Poppy", 39, "ok", "Préfère les rencontres en petits groupes.", -0.1, -0.1),
     ("Élise", "Tao", 57, "not_ok", "Plus à l’aise quand on lui laisse de l’espace.", 0, 0.15),
 ]
+NEARBY_KM = 25
+EARTH_RADIUS_KM = 6371
 
 
 def dog_discovery_router(get_db, current_user, demo_enabled, demo_password_hash):
     router = APIRouter()
+
+    @router.get("/dogs/discover/demo")
+    async def demo_settings(user=Depends(current_user)):
+        return {"enabled": demo_enabled(), "area": user.get("social", {}).get("area", "")}
 
     @router.get("/dogs/discover")
     async def discover_dogs(
@@ -54,18 +60,17 @@ def dog_discovery_router(get_db, current_user, demo_enabled, demo_password_hash)
                  "$or": [{"demo_for": {"$exists": False}}] + ([{"demo_for": my_id}] if can_seed else [])}
         if lat is not None:
             zone = coarse_zone(DiscoveryZone(lat=lat, lng=lng))
-            first = {"$geoNear": {"near": geo_point(zone), "key": "discovery_point", "spherical": True,
-                                  "maxDistance": 25000, "distanceField": "distance", "query": scope}}
+            scope["discovery_point"] = {"$geoWithin": {
+                "$centerSphere": [[zone.lng, zone.lat], NEARBY_KM / EARTH_RADIUS_KM],
+            }}
         else:
             area = area or (user.get("social", {}).get("area", "") if not q else "")
             if not area and not q:
                 return {"profiles": [], "can_seed_demo": can_seed, "area": ""}
-            first = {"$match": scope}
         pipeline = [
-            first,
+            {"$match": scope},
             {"$project": {"name": 1, "age_months": 1, "demo_for": 1}},
-            {"$lookup": {"from": "users", "localField": "_id", "foreignField": "user_id", "as": "owner",
-                         "pipeline": [{"$project": {"_id": 0, "user_id": 1, "username": 1, "social": 1}}]}},
+            {"$lookup": {"from": "users", "localField": "_id", "foreignField": "user_id", "as": "owner"}},
             {"$unwind": "$owner"},
         ]
         if area:
@@ -75,9 +80,12 @@ def dog_discovery_router(get_db, current_user, demo_enabled, demo_password_hash)
             pipeline.append({"$match": {"$or": [
                 {"name": contains}, {"owner.social.first_name": contains}, {"owner.username": contains},
             ]}})
-        if lat is None:
-            pipeline.append({"$sort": {"name": 1, "_id": 1}})
-        pipeline.append({"$limit": 30})
+        pipeline.extend([
+            {"$sort": {"name": 1, "_id": 1}},
+            {"$limit": 30},
+            {"$project": {"name": 1, "age_months": 1, "demo_for": 1,
+                          "owner.user_id": 1, "owner.username": 1, "owner.social.first_name": 1, "owner.social.area": 1}},
+        ])
         db = get_db()
         dogs = await db.dog_profiles.aggregate(pipeline).to_list(30)
         ids = [dog["_id"] for dog in dogs]

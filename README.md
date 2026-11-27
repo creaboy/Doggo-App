@@ -96,7 +96,9 @@ Dans `backend/.env`, ajoutez `DOGGO_ADMIN_USER_IDS=user_…` avec le `user_id` d
 
 #### Essayer la recherche de chiens
 
-Avec le lanceur de développement et MongoDB en local, ouvrez **Chiens → Autour de moi** ou choisissez une commune, puis touchez **Ajouter six profils de test ici**. L’onglet affiche un compte de test pour essayer d’accepter une invitation depuis **Profil → Amis**. Les profils générés sont propres au compte qui les crée et le bouton peut être utilisé à nouveau pour changer leur zone.
+Avec le lanceur de développement et MongoDB en local, ouvrez **Chiens → Ajouter six profils de test ici**. Le bouton utilise la commune choisie ou propose la localisation si aucune zone n’est sélectionnée. L’onglet affiche un compte de test pour essayer d’accepter une invitation depuis **Profil → Amis**. Les profils générés sont propres au compte qui les crée et le bouton peut être utilisé à nouveau pour changer leur zone.
+
+Dans ce même mode, **Parc Montsouris urbain** reçoit six avis fictifs au démarrage et porte le badge **Vérifiée · Démo**. Activez **Balade vérifiée** dans les filtres rapides de l’exploration pour la retrouver.
 
 ### 3. Démarrer le Frontend (Expo)
 
