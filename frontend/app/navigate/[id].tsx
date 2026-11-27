@@ -18,6 +18,7 @@ import { colors } from '../../src/theme';
 import { useWalkPresence } from '../../src/social';
 import { mergeWalkNotes } from '../../src/walkDetails';
 import { WalkFeedback } from '../../src/WalkFeedback';
+import { isWalkVerified, WALK_REVIEW_THRESHOLD } from '../../src/walkVerification';
 
 type Report = { id?: string; type: string; lat: number; lng: number; description?: string; status?: 'active' | 'resolved'; index?: number };
 type SavedRoute = {
@@ -28,7 +29,7 @@ type SavedRoute = {
 };
 type WalkData = {
   walk: SavedRoute & { id: string; title: string; environment: string; dog_freedom: string;
-    moderation_status?: string; variants?: (SavedRoute & { name: string })[] };
+    moderation_status?: string; rating_count?: number; variants?: (SavedRoute & { name: string })[] };
   can_edit: boolean;
   hazards: Report[];
   pois: Report[];
@@ -40,20 +41,58 @@ const reportLabel = (report: Report) => report.type === 'event' ? 'Événement s
 
 export default function NavigationPage() {
   const { id, variant = 'A' } = useLocalSearchParams<{ id: string; variant?: string }>();
-  return <WalkNavigation key={`${id}:${variant}`} id={id} variant={variant} />;
+  return <NavigationStart key={`${id}:${variant}`} id={id} variant={variant} />;
 }
 
-function WalkNavigation({ id, variant }: { id: string; variant: string }) {
+function NavigationStart({ id, variant }: { id: string; variant: string }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const gps = useLiveMapLocation();
   const [data, setData] = useState<WalkData>();
   const [loadError, setLoadError] = useState('');
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [accepted, setAccepted] = useState(false);
+
+  useEffect(() => {
+    const request = new AbortController();
+    void api(`/walks/${encodeURIComponent(id)}`, { signal: request.signal }).then((result: WalkData) => {
+      if (request.signal.aborted) return;
+      if (result.walk.moderation_status === 'hidden') { setLoadError('Cette balade a été masquée.'); return; }
+      if (variant !== 'A' && !result.walk.variants?.some(route => route.name === variant)) {
+        setLoadError('Cet itinéraire est indisponible.');
+        return;
+      }
+      setData(result);
+    }).catch(error => { if (!request.signal.aborted) setLoadError(error.message); });
+    return () => request.abort();
+  }, [id, loadAttempt, variant]);
+
+  if (data && (isWalkVerified(data.walk) || accepted)) return <WalkNavigation id={id} variant={variant} data={data} />;
+  return <View style={[styles.center, { paddingTop: insets.top }]}>
+    {data ? <>
+      <Warning size={28} color={colors.warning} />
+      <Text style={styles.text} testID="unverified-walk-warning">Balade non vérifiée</Text>
+      <Text style={styles.muted}>Cette balade attend d’avoir au moins {WALK_REVIEW_THRESHOLD + 1} avis. Le tracé, les accès ou les règles pour les chiens peuvent être inexacts.</Text>
+      <Button label="Continuer la balade" primary onPress={() => setAccepted(true)} />
+    </> : loadError ? <>
+      <Text accessibilityRole="alert" style={styles.text}>{loadError}</Text>
+      <Button label="Réessayer" onPress={() => { setLoadError(''); setLoadAttempt(value => value + 1); }} />
+    </> : <ActivityIndicator color={colors.brandPrimary} />}
+    <Button label="Retour" onPress={() => router.back()} />
+  </View>;
+}
+
+function WalkNavigation({ id, variant, data }: { id: string; variant: string; data: WalkData }) {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const gps = useLiveMapLocation();
+  const mergeReports = useCallback((result: WalkData) => {
+    const selected = result.walk.variants?.find(route => route.name === variant);
+    return mergeWalkNotes(result.hazards || [], (selected?.hazards || []).map((report, index) => ({ ...report, index })));
+  }, [variant]);
   const [progress, setProgress] = useState(initialProgress);
   const [follow, setFollow] = useState(true);
   const [view, setView] = useState(0);
-  const [reports, setReports] = useState<Report[]>([]);
+  const [reports, setReports] = useState(() => mergeReports(data));
   const [answered, setAnswered] = useState<string[]>([]);
   const [note, setNote] = useState<RouteNote>();
   const [busy, setBusy] = useState(false);
@@ -65,26 +104,11 @@ function WalkNavigation({ id, variant }: { id: string; variant: string }) {
   const saving = useRef(false);
   const reportRevision = useRef(0);
 
-  const mergeReports = useCallback((result: WalkData) => {
-    const selected = result.walk.variants?.find(route => route.name === variant);
-    return mergeWalkNotes(result.hazards || [], (selected?.hazards || []).map((report, index) => ({ ...report, index })));
-  }, [variant]);
-  const selected = data?.walk.variants?.find(route => route.name === variant);
-  const saved = variant === 'A' ? data?.walk : selected;
+  const selected = data.walk.variants?.find(route => route.name === variant);
+  const saved = variant === 'A' ? data.walk : selected;
 
   useEffect(() => {
-    let active = true;
-    void api(`/walks/${encodeURIComponent(id)}`).then((result: WalkData) => {
-      if (!active) return;
-      if (result.walk.moderation_status === 'hidden') { setLoadError('Cette balade a été masquée.'); return; }
-      setData(result);
-      setReports(mergeReports(result));
-    }).catch(error => { if (active) setLoadError(error.message); });
-    return () => { active = false; };
-  }, [id, mergeReports, loadAttempt]);
-
-  useEffect(() => {
-    if (!data || progress.arrived) return;
+    if (progress.arrived) return;
     let active = true;
     const interval = setInterval(async () => {
       const revision = reportRevision.current;
@@ -177,11 +201,8 @@ function WalkNavigation({ id, variant }: { id: string; variant: string }) {
     finally { saving.current = false; setBusy(false); }
   };
 
-  if (!data || !route.edges.length || !start) return <View style={[styles.center, { paddingTop: insets.top }]}>
-    {!data && !loadError ? <ActivityIndicator color={colors.brandPrimary} /> : <>
-      <Text style={styles.text}>{loadError || 'Cet itinéraire ne contient aucun tracé utilisable.'}</Text>
-      {!!loadError && <Button label="Réessayer" onPress={() => { setLoadError(''); setLoadAttempt(value => value + 1); }} />}
-    </>}
+  if (!route.edges.length || !start) return <View style={[styles.center, { paddingTop: insets.top }]}>
+    <Text style={styles.text}>Cet itinéraire ne contient aucun tracé utilisable.</Text>
     <Button label="Retour" onPress={() => router.back()} />
   </View>;
 

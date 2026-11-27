@@ -62,12 +62,18 @@ def test_dog_profile_photo_visibility_and_owner_scope(monkeypatch):
         assert client.get("/api/me/dog", headers=viewer).json() is None
         shared_url = "/api/members/owner/dog"
         assert client.get(shared_url, headers=viewer).status_code == 404
-        assert client.put("/api/me/dog", headers=owner, json={**saved, "visible": True}).status_code == 200
+        shared_profile = {**saved, "visible": True, "discovery_zone": {"lat": 45.6123, "lng": 5.4982}}
+        shared_save = client.put("/api/me/dog", headers=owner, json=shared_profile)
+        assert shared_save.status_code == 200
+        assert shared_save.json()["discovery_zone"] == {"lat": 45.6, "lng": 5.5}
+        assert dogs["owner"]["discovery_point"]["coordinates"] == [5.5, 45.6]
         shared = client.get(shared_url, headers=viewer).json()
         assert shared["owner_name"] == "Camille"
         assert "email" not in shared and "visible" not in shared["dog"]
+        assert "discovery_zone" not in shared["dog"] and "discovery_point" not in shared["dog"]
         assert shared["dog"]["children"] == "not_ok"
         assert client.put("/api/me/dog", headers=viewer, json={**profile, "photo_jpeg": "aW52YWxpZA=="}).status_code == 422
         assert client.get("/api/me/dog", headers=viewer).json() is None
         assert client.put("/api/me/dog", headers=owner, json={**saved, "photo_jpeg": None}).status_code == 200
+        assert "discovery_point" not in dogs["owner"]
         assert client.get(shared_url, headers=viewer).status_code == 404

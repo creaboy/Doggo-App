@@ -29,6 +29,10 @@ export function buildMapDocument(region: Region): string {
 .pin{width:24px;height:24px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.4);box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:#fff;font:700 12px system-ui,sans-serif;}
 .leaflet-container{background:#F1F4EE;touch-action:none;overscroll-behavior:contain;}
 .pin svg{width:18px;height:18px;flex:none;}
+.pin--verified{position:relative;}
+.pin--verified svg{width:22px;height:22px;}
+.pin--unverified svg{width:14px;height:14px;}
+.pin-check{position:absolute;right:-4px;bottom:-4px;width:16px;height:16px;border:2px solid #fff;border-radius:50%;background:${colors.brandPrimary};color:#fff;text-align:center;font:700 10px/12px system-ui,sans-serif;box-sizing:border-box;}
 .gps-dot{width:22px;height:22px;box-sizing:border-box;border:3px solid ${colors.surfaceSecondary};border-radius:50%;background:${colors.location};box-shadow:0 0 0 2px #0001;}
 #credits{position:absolute;bottom:0;right:0;z-index:1000;background:#ffffffdf;padding:1px 4px;font:10px/16px system-ui,sans-serif;color:#454545;white-space:nowrap;max-width:100%;box-sizing:border-box;}
 #credits a{color:inherit;text-decoration:none;}
@@ -158,9 +162,12 @@ window.addEventListener('unhandledrejection', function(){ post({type:'error'}); 
     (data.markers || []).forEach(function(m){
       var selected = m.pointIndex !== undefined && m.pointIndex === data.selectedPointIndex;
       var icons = m.icon && Object.prototype.hasOwnProperty.call(iconPaths, m.icon.kind) && iconPaths[m.icon.kind];
-      var size = icons ? 32 : selected ? 30 : 24;
+      var verified = m.verification === 'verified';
+      var unverified = m.verification === 'unverified';
+      var size = verified ? 38 : unverified ? 26 : icons ? 32 : selected ? 30 : 24;
       var pin = document.createElement('div');
-      pin.className = 'pin'; pin.style.width = pin.style.height = size+'px';
+      pin.className = 'pin' + (verified ? ' pin--verified' : unverified ? ' pin--unverified' : '');
+      pin.style.width = pin.style.height = size+'px';
       pin.style.backgroundColor = m.color || '${colors.brandPrimary}';
       pin.style.borderColor = selected ? '${colors.location}' : '${colors.surfaceSecondary}';
       if (icons) {
@@ -183,8 +190,14 @@ window.addEventListener('unhandledrejection', function(){ post({type:'error'}); 
       } else {
         pin.textContent = m.badge || '';
       }
+      if (verified) {
+        var check = document.createElement('span');
+        check.className = 'pin-check'; check.textContent = '✓'; check.setAttribute('aria-hidden', 'true');
+        pin.appendChild(check);
+      }
       var icon = L.divIcon({html: pin, iconSize:[size,size], iconAnchor:[size/2,size/2], className:''});
-      var mk = L.marker([m.coordinate.latitude, m.coordinate.longitude], {icon: icon, title: m.label || '', zIndexOffset: selected ? 1000 : 0}).addTo(map);
+      var mk = L.marker([m.coordinate.latitude, m.coordinate.longitude], {icon: icon, title: m.label || '',
+        opacity: unverified ? 0.72 : 1, zIndexOffset: selected ? 2000 : verified ? 1000 : 0}).addTo(map);
       mk.on('click', function(e){ L.DomEvent.stopPropagation(e); if(Date.now()>=suppressClickUntil) post({type:'markerPress', id: m.id}); });
       if (m.label) { var label = document.createElement('span'); label.textContent = m.label; mk.bindTooltip(label); }
       layers.push(mk);

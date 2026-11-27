@@ -28,16 +28,19 @@ export function DogPhoto({ photo, name }: { photo: string | null; name: string }
     : <View style={[styles.photo, styles.placeholder]}><PawPrint size={36} color={colors.brandPrimary} /></View>;
 }
 
+export function formatDogAge(ageMonths: number) {
+  const years = Math.floor(ageMonths / 12);
+  const months = ageMonths % 12;
+  return years ? `${years} an${years > 1 ? 's' : ''}${months ? ` et ${months} mois` : ''}` : `${months} mois`;
+}
+
 export function DogCard({ dog, owner }: { dog: Omit<DogProfile, 'visible'>; owner?: string }) {
-  const years = Math.floor(dog.age_months / 12);
-  const months = dog.age_months % 12;
-  const age = years ? `${years} an${years > 1 ? 's' : ''}${months ? ` et ${months} mois` : ''}` : `${months} mois`;
   return <View style={styles.card} testID="dog-profile-card">
     <View style={styles.identity}>
       <DogPhoto photo={dog.photo_jpeg} name={dog.name} />
       <View style={{ flex: 1 }}>
         <Text style={styles.name}>{dog.name}</Text>
-        <Text style={styles.detail}>{age}</Text>
+        <Text style={styles.detail}>{formatDogAge(dog.age_months)}</Text>
         {!!owner && <Text style={styles.detail}>Avec {owner}</Text>}
       </View>
     </View>

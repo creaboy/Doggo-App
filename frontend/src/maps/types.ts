@@ -3,7 +3,8 @@ import type { MarkerIcon } from './markerIcons';
 
 export type LatLng = { latitude: number; longitude: number };
 export type SegmentInput = { coordinates: LatLng[]; freedom: "free" | "caution" | "leash"; generated?: boolean; pending?: boolean; offPath?: boolean };
-export type MarkerInput = { id: string; coordinate: LatLng; color?: string; label?: string; badge?: string; icon?: MarkerIcon; pointIndex?: number; onPress?: () => void };
+export type MarkerInput = { id: string; coordinate: LatLng; color?: string; label?: string; badge?: string; icon?: MarkerIcon; pointIndex?: number;
+  verification?: 'verified' | 'unverified'; onPress?: () => void };
 export type Region = { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number };
 
 export type MapProps = {

@@ -4,6 +4,29 @@ import * as Location from "expo-location";
 
 export type UserLoc = { lat: number; lng: number };
 
+export async function requestUserLocation(): Promise<UserLoc | null> {
+  try {
+    if (Platform.OS === "web") {
+      if (typeof navigator === "undefined" || !navigator.geolocation) return null;
+      return await new Promise(resolve => navigator.geolocation.getCurrentPosition(
+        p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }), () => resolve(null),
+        { enableHighAccuracy: false, timeout: 12000, maximumAge: 60000 },
+      ));
+    }
+    const permission = await Location.getForegroundPermissionsAsync();
+    const allowed = permission.granted || (permission.canAskAgain && (await Location.requestForegroundPermissionsAsync()).granted);
+    if (!allowed) return null;
+    const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+    return { lat: position.coords.latitude, lng: position.coords.longitude };
+  } catch {
+    return null;
+  }
+}
+
+export function approximateZone({ lat, lng }: UserLoc): UserLoc {
+  return { lat: Math.round(lat * 20) / 20, lng: Math.round(lng * 20) / 20 };
+}
+
 export function useUserLocation(enabled: boolean) {
   const [loc, setLoc] = useState<UserLoc | null>(null);
   const [status, setStatus] = useState<"idle" | "requesting" | "granted" | "denied">("idle");
@@ -11,34 +34,12 @@ export function useUserLocation(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    (async () => {
-      setStatus("requesting");
-      try {
-        if (Platform.OS === "web") {
-          if (typeof navigator === "undefined" || !navigator.geolocation) {
-            setStatus("denied");
-            return;
-          }
-          navigator.geolocation.getCurrentPosition(
-            (p) => { if (!cancelled) { setLoc({ lat: p.coords.latitude, lng: p.coords.longitude }); setStatus("granted"); } },
-            () => { if (!cancelled) setStatus("denied"); },
-            { enableHighAccuracy: false, timeout: 12000, maximumAge: 60000 }
-          );
-          return;
-        }
-        const perm = await Location.getForegroundPermissionsAsync();
-        let allow = perm.status === "granted";
-        if (!allow && perm.canAskAgain) {
-          const req = await Location.requestForegroundPermissionsAsync();
-          allow = req.status === "granted";
-        }
-        if (!allow) { if (!cancelled) setStatus("denied"); return; }
-        const p = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-        if (!cancelled) { setLoc({ lat: p.coords.latitude, lng: p.coords.longitude }); setStatus("granted"); }
-      } catch {
-        if (!cancelled) setStatus("denied");
-      }
-    })();
+    setStatus("requesting");
+    void requestUserLocation().then(value => {
+      if (cancelled) return;
+      setLoc(value);
+      setStatus(value ? "granted" : "denied");
+    });
     return () => { cancelled = true; };
   }, [enabled]);
 

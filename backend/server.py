@@ -17,7 +17,8 @@ import json
 from datetime import datetime, timezone, timedelta
 from route_geometry import validate_loop, meters
 from walking_routing import snap_points, match_points
-from dog_profiles import DogProfile, normalize_photo
+from dog_profiles import DogProfile, DogProfileOwner, normalize_photo
+from dog_discovery import coarse_zone, dog_discovery_router, geo_point
 from social import member_view, social_router
 
 ROOT_DIR = Path(__file__).parent
@@ -218,7 +219,7 @@ async def current_user(authorization: Optional[str] = Header(None)):
     if exp and exp < datetime.now(timezone.utc):
         raise HTTPException(status_code=401, detail="Session expired")
     user = await db.users.find_one({"user_id": session["user_id"]}, {"_id": 0, "password_hash": 0})
-    if not user:
+    if not user or (user.get("doggo_test_account") and not local_demo_enabled()):
         raise HTTPException(status_code=401, detail="User not found")
     return user
 
@@ -271,7 +272,8 @@ async def register(inp: RegisterInput):
 @api_router.post("/auth/login")
 async def login(inp: LoginInput):
     user = await db.users.find_one({"email": inp.email.lower()})
-    if not user or not user.get("password_hash") or not verify_password(inp.password, user["password_hash"]):
+    if (not user or (user.get("doggo_test_account") and not local_demo_enabled())
+            or not user.get("password_hash") or not verify_password(inp.password, user["password_hash"])):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     token = gen_token()
     await db.user_sessions.insert_one({
@@ -398,16 +400,31 @@ async def get_walk(walk_id: str, user=Depends(optional_user)):
             "favorited": favorited, "has_visible_dog": has_visible_dog}
 
 
-@api_router.get("/me/dog", response_model=Optional[DogProfile])
+@api_router.get("/me/dog", response_model=Optional[DogProfileOwner])
 async def my_dog(user=Depends(current_user)):
     return await db.dog_profiles.find_one({"_id": user["user_id"]}, {"_id": 0})
 
 
-@api_router.put("/me/dog", response_model=DogProfile)
-async def save_my_dog(profile: DogProfile, user=Depends(current_user)):
-    fields = profile.model_dump()
+@api_router.put("/me/dog", response_model=DogProfileOwner)
+async def save_my_dog(profile: DogProfileOwner, user=Depends(current_user)):
+    current = await db.dog_profiles.find_one({"_id": user["user_id"]}, {
+        "photo_jpeg": 1, "discovery_zone": 1, "discovery_point": 1, "demo_for": 1,
+    })
+    fields = profile.model_dump(exclude={"discovery_zone"})
+    if current and "demo_for" in current:
+        fields["demo_for"] = current["demo_for"]
+    if profile.visible:
+        zone = profile.discovery_zone
+        if "discovery_zone" not in profile.model_fields_set and current and current.get("discovery_zone"):
+            zone = DogProfileOwner.model_validate(current).discovery_zone
+        if zone is not None:
+            zone = coarse_zone(zone)
+            fields["discovery_zone"] = zone.model_dump()
+            fields["discovery_point"] = geo_point(zone)
+        elif "discovery_zone" not in profile.model_fields_set and current and fields.get("demo_for"):
+            if "discovery_point" in current:
+                fields["discovery_point"] = current["discovery_point"]
     if profile.photo_jpeg is not None:
-        current = await db.dog_profiles.find_one({"_id": user["user_id"]}, {"photo_jpeg": 1})
         if not current or current.get("photo_jpeg") != profile.photo_jpeg:
             try:
                 fields["photo_jpeg"] = await run_in_threadpool(normalize_photo, profile.photo_jpeg)
@@ -571,6 +588,26 @@ async def edit_walk(walk_id: str, inp: WalkEdit, user=Depends(current_user)):
 
 # ============ Ratings ============
 
+def review_summary_stages():
+    return [
+        {"$sort": {"created_at": -1, "_id": -1}},
+        {"$group": {"_id": {"walk": "$walk_id", "member": "$user_id"}, "stars": {"$first": "$stars"}}},
+        {"$group": {"_id": "$_id.walk", "avg": {"$avg": "$stars"}, "count": {"$sum": 1}}},
+    ]
+
+
+async def repair_review_counts():
+    # Older demo seeds inserted multiple reviews for the same account.
+    key = "distinct_walk_review_counts"
+    if await db.config.find_one({"key": key}):
+        return
+    async for summary in db.ratings.aggregate(review_summary_stages(), allowDiskUse=True):
+        await db.walks.update_one({"id": summary["_id"]}, {
+            "$set": {"rating_avg": round(summary["avg"], 2), "rating_count": summary["count"]},
+        })
+    await db.config.update_one({"key": key}, {"$set": {"value": True}}, upsert=True)
+
+
 @api_router.post("/walks/{walk_id}/rate")
 async def rate(walk_id: str, body: dict, user=Depends(current_user)):
     stars = int(body.get("stars", 0))
@@ -587,14 +624,14 @@ async def rate(walk_id: str, body: dict, user=Depends(current_user)):
         }},
         upsert=True,
     )
-    # recompute
     agg = await db.ratings.aggregate([
         {"$match": {"walk_id": walk_id}},
-        {"$group": {"_id": None, "avg": {"$avg": "$stars"}, "count": {"$sum": 1}}},
+        *review_summary_stages(),
     ]).to_list(1)
     avg = round(agg[0]["avg"], 2) if agg else 0
     count = agg[0]["count"] if agg else 0
-    await db.walks.update_one({"id": walk_id}, {"$set": {"rating_avg": avg, "rating_count": count}})
+    await db.walks.update_one({"id": walk_id, "rating_count": {"$not": {"$gt": count}}},
+                              {"$set": {"rating_avg": avg, "rating_count": count}})
     return {"rating_avg": avg, "rating_count": count}
 
 
@@ -947,12 +984,16 @@ async def _snap_segments(segments: List[dict]) -> List[dict]:
     return out
 
 
-async def seed_friend_accounts():
+def local_demo_enabled():
     # Shared demo credentials are enabled by the dev launcher for local MongoDB only.
     if os.getenv("DOGGO_SEED_FRIENDS") != "1" or not mongo_url.startswith("mongodb://"):
-        return
+        return False
     hosts = parse_uri(mongo_url)["nodelist"]
-    if not hosts or any(host not in {"localhost", "127.0.0.1", "::1"} for host, _ in hosts):
+    return bool(hosts) and all(host in {"localhost", "127.0.0.1", "::1"} for host, _ in hosts)
+
+
+async def seed_friend_accounts():
+    if not local_demo_enabled():
         return
 
     now = datetime.now(timezone.utc)
@@ -1149,12 +1190,10 @@ async def seed_data():
                        confirmations=2, last_confirmed_at=datetime.now(timezone.utc) - timedelta(days=1))
             await db.hazards.insert_one(h.model_dump())
 
-        # Seed ratings + comments
-        stars_list = [5, 4, 5]
-        for s in stars_list:
-            await db.ratings.insert_one(Rating(walk_id=walk.id, user_id=demo2, username="Paul B.", stars=s).model_dump())
-        avg = sum(stars_list) / len(stars_list)
-        await db.walks.update_one({"id": walk.id}, {"$set": {"rating_avg": round(avg, 2), "rating_count": len(stars_list)}})
+        # Seed one review from the demo walker.
+        stars = 5 if i % 2 == 0 else 4
+        await db.ratings.insert_one(Rating(walk_id=walk.id, user_id=demo2, username="Paul B.", stars=stars).model_dump())
+        await db.walks.update_one({"id": walk.id}, {"$set": {"rating_avg": stars, "rating_count": 1}})
         await db.comments.insert_one(Comment(
             walk_id=walk.id, user_id=demo2, username="Paul B.",
             text="Super balade, mon chien a adoré ! Parking facile."
@@ -1173,6 +1212,8 @@ async def on_startup():
     await db.users.create_index("user_id", unique=True)
     await db.user_sessions.create_index("session_token", unique=True)
     await db.walks.create_index("id", unique=True)
+    await db.ratings.create_index([("walk_id", 1), ("user_id", 1)])
+    await db.dog_profiles.create_index([("discovery_point", "2dsphere")])
     await db.walk_confirmations.create_index([("walk_id", 1), ("route_revision", 1), ("accurate", 1)])
     await db.walk_reports.create_index([("walk_id", 1), ("route_revision", 1), ("status", 1)])
     await db.walk_reports.create_index([("status", 1), ("reported_at", -1)])
@@ -1180,9 +1221,12 @@ async def on_startup():
     await db.users.create_index("social.area_key", sparse=True)
     await seed_friend_accounts()
     await seed_data()
+    await repair_review_counts()
 
 
 api_router.include_router(social_router(lambda: db, current_user))
+api_router.include_router(dog_discovery_router(lambda: db, current_user, local_demo_enabled,
+                                               lambda: hash_password("BaladeDemo26!")))
 app.include_router(api_router)
 
 app.add_middleware(

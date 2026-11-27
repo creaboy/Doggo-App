@@ -94,6 +94,10 @@ Cela démarrera une instance MongoDB accessible sur `mongodb://localhost:27017`.
 
 Dans `backend/.env`, ajoutez `DOGGO_ADMIN_USER_IDS=user_…` avec le `user_id` du compte à autoriser (disponible via `GET /api/auth/me` une fois connecté ou dans la collection MongoDB `users`). Séparez les identifiants par des virgules pour ajouter plusieurs comptes. Redémarrez le backend, puis reconnectez-vous. Le compte configuré peut traiter les signalements depuis **Profil → Modération des balades**.
 
+#### Essayer la recherche de chiens
+
+Avec le lanceur de développement et MongoDB en local, ouvrez **Chiens → Autour de moi** ou choisissez une commune, puis touchez **Ajouter six profils de test ici**. L’onglet affiche un compte de test pour essayer d’accepter une invitation depuis **Profil → Amis**. Les profils générés sont propres au compte qui les crée et le bouton peut être utilisé à nouveau pour changer leur zone.
+
 ### 3. Démarrer le Frontend (Expo)
 
 1. Dans un autre terminal, rendez-vous dans le dossier `frontend` :

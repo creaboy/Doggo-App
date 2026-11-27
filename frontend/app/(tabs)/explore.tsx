@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { View, Text, StyleSheet, Pressable, ScrollView, ActivityIndicator, RefreshControl, FlatList, Modal } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { Star, MapPin, Clock, TrendUp, X, SlidersHorizontal, List as ListIcon, MapTrifold, Heart, Sparkle } from "phosphor-react-native";
 import { colors, radius, spacing } from "../../src/theme";
 import { api } from "../../src/api";
@@ -11,6 +11,8 @@ import { useFavorites } from "../../src/FavoritesContext";
 import { useAuth } from "../../src/AuthContext";
 import { useUserLocation, distanceKm } from "../../src/useUserLocation";
 import { DigestModal } from "../../src/DigestModal";
+import { WalkVerificationTag } from "../../src/WalkVerificationTag";
+import { isWalkVerified } from "../../src/walkVerification";
 
 type Walk = any;
 
@@ -38,7 +40,7 @@ export default function ExploreScreen() {
   const [sortKey, setSortKey] = useState<"recommended" | "distance" | "rating">("recommended");
   const { loc: userLoc, status: locStatus } = useUserLocation(sortKey === "distance");
 
-  const load = async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     setErr("");
     try {
       const qs = new URLSearchParams();
@@ -48,17 +50,20 @@ export default function ExploreScreen() {
       if (eff.dog_freedom !== "all") qs.set("dog_freedom", eff.dog_freedom);
       if (eff.min_rating > 0) qs.set("min_rating", String(eff.min_rating));
       if (eff.max_duration > 0) qs.set("max_duration", String(eff.max_duration));
-      const data = await api(`/walks?${qs.toString()}`);
-      setWalks(data);
+      const data = await api(`/walks?${qs.toString()}`, { signal });
+      if (!signal?.aborted) setWalks(data);
     } catch (e: any) {
-      setErr(e.message || "Failed to load");
+      if (!signal?.aborted) setErr(e.message || "Failed to load");
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (!signal?.aborted) { setLoading(false); setRefreshing(false); }
     }
-  };
+  }, [filters, envFilter]);
 
-  useEffect(() => { load(); }, [filters, envFilter]);
+  useFocusEffect(useCallback(() => {
+    const request = new AbortController();
+    void load(request.signal);
+    return () => request.abort();
+  }, [load]));
 
   const displayWalks = useMemo(() => {
     let list = walks.slice();
@@ -69,7 +74,8 @@ export default function ExploreScreen() {
     } else if (sortKey === "rating") {
       list = list.sort((a, b) => (b.rating_avg || 0) - (a.rating_avg || 0));
     } else {
-      list = list.sort((a, b) => (b.last_verified_at ? Date.parse(b.last_verified_at) : 0) - (a.last_verified_at ? Date.parse(a.last_verified_at) : 0));
+      list = list.sort((a, b) => Number(isWalkVerified(b)) - Number(isWalkVerified(a)) ||
+        (b.last_verified_at ? Date.parse(b.last_verified_at) : 0) - (a.last_verified_at ? Date.parse(a.last_verified_at) : 0));
     }
     return list;
   }, [walks, sortKey, userLoc]);
@@ -90,7 +96,8 @@ export default function ExploreScreen() {
     coordinate: { latitude: w.start_lat, longitude: w.start_lng },
     color: walkColor(w),
     icon: { kind: 'walk' as const },
-    label: w.title,
+    verification: isWalkVerified(w) ? 'verified' as const : 'unverified' as const,
+    label: `${w.title} · ${isWalkVerified(w) ? 'Vérifiée' : 'Non vérifiée'}`,
     onPress: () => router.push(`/walk/${w.id}`),
   }));
 
@@ -141,7 +148,7 @@ export default function ExploreScreen() {
       ) : err ? (
         <View style={styles.center}>
           <Text style={styles.err}>{err}</Text>
-          <Pressable style={styles.retryBtn} onPress={load}><Text style={styles.retryText}>Retry</Text></Pressable>
+          <Pressable style={styles.retryBtn} onPress={() => void load()}><Text style={styles.retryText}>Retry</Text></Pressable>
         </View>
       ) : viewMode === "map" ? (
         <View style={{ flex: 1 }}>
@@ -198,6 +205,7 @@ export function MiniCard({ walk, onPress }: { walk: any; onPress: () => void }) 
       <View style={{ padding: spacing.md, gap: 4 }}>
         <Text style={styles.miniTitle} numberOfLines={1}>{walk.title}</Text>
         <Text style={styles.miniSub} numberOfLines={1}>{environmentLabels[walk.environment]} · {difficultyLabels[walk.difficulty]}</Text>
+        <WalkVerificationTag walk={walk} />
         <View style={styles.miniStatsRow}>
           <View style={styles.miniStat}><Clock size={13} color={colors.muted} /><Text style={styles.miniStatText}>{formatDuration(walk.duration_min)}</Text></View>
           <View style={styles.miniStat}><TrendUp size={13} color={colors.muted} /><Text style={styles.miniStatText}>{walk.distance_km} km</Text></View>
@@ -226,6 +234,7 @@ export function WalkCard({ walk, onPress }: { walk: any; onPress: () => void }) 
             )}
           </View>
           <Text style={styles.cardSub}>{environmentLabels[walk.environment]} · {difficultyLabels[walk.difficulty]} · {freedomLabels[walk.dog_freedom]}</Text>
+          <WalkVerificationTag walk={walk} />
           <View style={styles.statsRow}>
             <Stat icon={<Clock size={14} color={colors.muted} />} value={formatDuration(walk.duration_min)} />
             <Stat icon={<TrendUp size={14} color={colors.muted} />} value={`${walk.distance_km} km`} />

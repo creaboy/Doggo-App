@@ -101,6 +101,21 @@ assert.equal(pictograms[1].stroke, '#fff');
 assert.equal(new Set(pictograms.map(p => p.d)).size, iconCases.length);
 assert.ok(pictograms.every(p => p.d.startsWith('M')));
 
+const verificationMap = startMap();
+verificationMap.window.__doggoUpdate({ basemap: 'liberty', scene: {
+  markers: ['unverified', 'verified'].map(verification => ({
+    id: verification, verification, icon: { kind: 'walk' }, coordinate: { latitude: 48.85, longitude: 2.35 },
+  })),
+} });
+const [unverified, verified] = verificationMap.layers.filter(l => l.kind === 'marker');
+assert.ok(unverified.options.opacity > 0 && unverified.options.opacity < verified.options.opacity);
+assert.ok(unverified.options.icon.iconSize[0] < verified.options.icon.iconSize[0]);
+assert.ok(unverified.options.zIndexOffset < verified.options.zIndexOffset);
+assert.equal(verified.options.icon.html.children[1].textContent, '✓');
+unverified.events.click({});
+assert.equal(verificationMap.messages.at(-1).id, 'unverified');
+console.log('PASS: verified walks stand out and unverified markers remain clickable');
+
 for (const native of [false, true]) {
   const m = startMap(native);
   assert.equal(m.messages.at(-1).type, 'ready');

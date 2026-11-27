@@ -53,6 +53,13 @@ function loadRouteCompletionWithStub(apiImpl) {
 }
 
 // routeDraft threshold + format behavior
+test('a walk is verified from six reviews, independent of its star average', () => {
+  const { isWalkVerified } = makeLoader().load(path.join(__dirname, '../src/walkVerification.ts'));
+  assert.equal(isWalkVerified({}), false);
+  assert.equal(isWalkVerified({ rating_count: 5, rating_avg: 5 }), false);
+  assert.equal(isWalkVerified({ rating_count: 6, rating_avg: 1 }), true);
+});
+
 test('routeDraft thresholds and formatting near 20m are exact', () => {
   const { routeDraft } = loadCore();
   assert.equal(routeDraft.withinClosingDistance(5), true);

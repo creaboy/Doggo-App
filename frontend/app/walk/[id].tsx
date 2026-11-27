@@ -15,6 +15,7 @@ import { featureOptions, interestOptions, dangerOptions } from '../../src/create
 import { useAuth } from "../../src/AuthContext";
 import { useFavorites } from "../../src/FavoritesContext";
 import { WalkFeedback } from "../../src/WalkFeedback";
+import { WalkVerificationTag } from "../../src/WalkVerificationTag";
 import { environmentLabels, difficultyLabels, freedomLabels, formatDuration, timeAgo, poiTypeLabels, hazardTypeLabels, walkColor } from "../../src/labels";
 
 export default function WalkDetail() {
@@ -148,6 +149,7 @@ export default function WalkDetail() {
 
         <View style={styles.topCard}>
           <Text style={styles.walkTitle} testID="walk-detail-title">{walk.title}</Text>
+          <WalkVerificationTag walk={walk} />
           <View style={styles.metaRow}>
             <View style={styles.rating}><Star size={16} color={colors.warning} weight="fill" /><Text style={styles.ratingText}>{walk.rating_avg ? walk.rating_avg.toFixed(1) : "—"}</Text><Text style={styles.ratingCount}>({walk.rating_count})</Text></View>
             <Text style={styles.dot}>·</Text>

@@ -9,6 +9,11 @@ from pydantic import BaseModel, Field, field_validator
 Temperament = Literal["friendly", "ok", "not_ok"]
 
 
+class DiscoveryZone(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+
+
 class DogProfile(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     bio: str = Field(default="", max_length=240)
@@ -23,6 +28,10 @@ class DogProfile(BaseModel):
     @classmethod
     def trim_name(cls, value):
         return value.strip() if isinstance(value, str) else value
+
+
+class DogProfileOwner(DogProfile):
+    discovery_zone: Optional[DiscoveryZone] = None
 
 
 def normalize_photo(encoded: str) -> str:

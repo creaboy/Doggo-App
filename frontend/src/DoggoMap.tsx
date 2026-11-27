@@ -38,7 +38,7 @@ export const DoggoMap: React.FC<MapProps> = (props) => {
   };
   const scene = useMemo(() => ({
     segments: props.segments?.map(({ coordinates, freedom, generated, pending, offPath }) => ({ coordinates, freedom, generated, pending, offPath })),
-    markers: (props.markers || []).map(({ id, coordinate, color, label, badge, icon, pointIndex }) => ({ id, coordinate, color, label, badge, icon, pointIndex })),
+    markers: (props.markers || []).map(({ onPress, ...marker }) => marker),
     segmentEditable: !!props.onSegmentPress,
     longPressEnabled: !!props.onLongPress,
     gestureEnabled: !!props.onMapGesture,

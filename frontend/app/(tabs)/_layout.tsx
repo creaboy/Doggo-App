@@ -1,6 +1,6 @@
 import { Tabs } from "expo-router";
 import { Platform } from "react-native";
-import { MapTrifold, Heart, Plus, User } from "phosphor-react-native";
+import { MapTrifold, Heart, PawPrint, Plus, User } from "phosphor-react-native";
 import { colors } from "../../src/theme";
 
 export default function TabsLayout() {
@@ -30,6 +30,10 @@ export default function TabsLayout() {
       <Tabs.Screen name="create" options={{
         title: "Create",
         tabBarIcon: ({ color, size }) => <Plus color={String(color)} size={size} weight="bold" />,
+      }} />
+      <Tabs.Screen name="dogs" options={{
+        title: "Chiens",
+        tabBarIcon: ({ color, size }) => <PawPrint color={String(color)} size={size} weight="regular" />,
       }} />
       <Tabs.Screen name="profile" options={{
         title: "Profile",
